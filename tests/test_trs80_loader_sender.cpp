@@ -260,3 +260,28 @@ TEST_CASE("trs80 loader: blocking_send_stops_on_error_reply") {
     CHECK(r.sender.state() == Trs80LoaderSender::State::Probing);
     CHECK(r.line.tx.size() < before + r.opts.module.size());
 }
+
+TEST_CASE("trs80 loader: request_containing_rom_text_is_not_mistaken_for_the_rom") {
+    Rig r;
+    r.advance(10s + 1ms);
+    REQUIRE(r.sender.state() == Trs80LoaderSender::State::Probing);
+    std::vector<std::uint8_t> frame = {0xC0, 0x70, 0x01};
+    for (char c : std::string("sector data Found Baud Rate more data")) frame.push_back(static_cast<std::uint8_t>(c));
+    frame.push_back(0xC0);
+    r.line.push_bytes(frame);
+    CHECK(r.pump() == frame);                                   // passed through untouched
+    CHECK(r.sender.state() == Trs80LoaderSender::State::Probing);
+    r.advance(3s);
+    CHECK(r.count_tx(0xFF) == 0);                               // never answered as if it were the ROM
+}
+
+TEST_CASE("trs80 loader: rom_text_is_recognized_after_slip_traffic_once_the_line_is_quiet") {
+    Rig r;
+    r.advance(10s + 1ms);
+    r.line.push_bytes({0xC0, 0x70, 0x01, 0xC0});                // a 4P that was running, then reset to the ROM
+    r.pump();
+    r.advance(1100ms);                                          // silence
+    r.line.push("Found Baud Rate ");
+    r.pump();
+    CHECK(r.sender.state() == Trs80LoaderSender::State::Syncing);
+}

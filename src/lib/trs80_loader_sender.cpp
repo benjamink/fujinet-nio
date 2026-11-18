@@ -18,6 +18,7 @@ void Trs80LoaderSender::enter_probing(TP firstProbeAt)
 {
     _state = State::Probing;
     _nextProbeAt = firstProbeAt;
+    _slipSeen = false;
     _sniff.clear();
 }
 
@@ -60,12 +61,22 @@ void Trs80LoaderSender::drain_and_sniff()
 
 void Trs80LoaderSender::sniff(const std::uint8_t* data, std::size_t n)
 {
+    const auto now = _clock();
+    if (_state == State::Probing) {
+        // The ROM never sends 0xC0; every FujiBus frame is delimited by it. Once one has been seen, ASCII in the
+        // stream (a sector that happens to contain "Found Baud Rate") is data, not the ROM, until the line goes quiet.
+        _lastRx = now;
+        if (std::find(data, data + n, std::uint8_t{0xC0}) != data + n) {
+            _slipSeen = true;
+            _sniff.clear();
+        }
+        if (_slipSeen) return;
+    }
     _sniff.append(reinterpret_cast<const char*>(data), n);
     if (_sniff.size() > kSniffMax) _sniff.erase(0, _sniff.size() - kSniffMax);
-    const auto now = _clock();
 
     if (_state == State::Probing) {
-        if (_sniff.find("Found") != std::string::npos) {
+        if (_sniff.find("Found Baud Rate") != std::string::npos) {
             _state = State::Syncing;
             _syncAt = now;
             _sentFf = false;
@@ -92,6 +103,7 @@ void Trs80LoaderSender::poll()
         break;
 
     case State::Probing:
+        if (_slipSeen && now - _lastRx >= std::chrono::seconds(1)) _slipSeen = false;  // quiet: maybe the 4P reset
         // Never while bytes are waiting: that is a request arriving, and its response must not be cut by a probe.
         if (now >= _nextProbeAt && !_inner.available()) {
             const std::uint8_t probe = 0x55;

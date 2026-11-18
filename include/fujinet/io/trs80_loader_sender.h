@@ -32,7 +32,7 @@ struct Trs80LoaderOptions {
 // "Loading ", and streams the module one byte per `byteGap`. Every byte read from the line is passed through to the
 // transport while probing, so a 4P that is already running and sends a request is still served; the ROM's text is
 // only recognised on the side. It is also the transport's IBusLineCoordinator: frame_received(true) is how it learns
-// the 4P is alive. Drive poll() from the main loop; it never blocks.
+// the 4P is alive. Drive poll() from the main loop; it never blocks, except that with Trs80LoaderOptions::sleep set one poll() streams the whole module.
 class Trs80LoaderSender : public Channel, public IBusLineCoordinator {
 public:
     using Clock = std::function<std::chrono::steady_clock::time_point()>;
@@ -74,6 +74,8 @@ private:
     TP           _nextProbeAt;
     TP           _syncAt;
     TP           _ffAt;
+    TP           _lastRx;
+    bool         _slipSeen{false};  // a 0xC0 came in while probing: that is FujiBus traffic, not the ROM's text
     TP           _nextByteAt;
     bool         _sentFf{false};
     std::size_t  _sendIndex{0};
