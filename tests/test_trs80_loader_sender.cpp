@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,12 +50,24 @@ private:
 struct Rig {
     ManualClock clock;
     FakeLine line{clock};
-    Trs80LoaderOptions opts = make_opts();
-    Trs80LoaderSender sender{line, opts, [this] { return clock.now; }};
+    int sleeps = 0;
+    std::function<void()> sleepHook;
+    Trs80LoaderOptions opts;
+    Trs80LoaderSender sender;
 
-    static Trs80LoaderOptions make_opts() {
+    explicit Rig(bool blocking = false)
+        : opts(make_opts(blocking)), sender(line, opts, [this] { return clock.now; }) {}
+
+    Trs80LoaderOptions make_opts(bool blocking) {
         Trs80LoaderOptions o;
         o.module = {0x01, 0x02, 0xAA, 0xBB, 0x02, 0x02, 0x00, 0x50};
+        if (blocking) {
+            o.sleep = [this](std::chrono::microseconds d) {
+                clock.now += std::chrono::duration_cast<std::chrono::milliseconds>(d);
+                ++sleeps;
+                if (sleepHook) sleepHook();
+            };
+        }
         return o;
     }
 
@@ -214,4 +227,36 @@ TEST_CASE("trs80 loader: no_reprobe_within_idle_window_after_send") {
     CHECK(r.line.tx.size() == before);
     r.advance(500ms);
     CHECK(r.sender.state() == Trs80LoaderSender::State::Probing);
+}
+
+TEST_CASE("trs80 loader: blocking_send_streams_whole_module_in_one_poll") {
+    Rig r(true);
+    r.to_syncing();
+    r.advance(400ms);
+    r.line.push("Loading ");
+    r.pump();
+    REQUIRE(r.sender.state() == Trs80LoaderSender::State::Sending);
+    const auto before = r.line.tx.size();
+    r.sender.poll();  // one call sends everything, pacing itself with the injected sleep
+    REQUIRE(r.line.tx.size() == before + r.opts.module.size());
+    for (std::size_t i = 0; i < r.opts.module.size(); ++i) {
+        CHECK(r.line.tx[before + i].second == r.opts.module[i]);
+        if (i > 0) CHECK(r.line.tx[before + i].first - r.line.tx[before + i - 1].first == 2ms);
+    }
+    CHECK(r.sender.state() == Trs80LoaderSender::State::Idle);
+}
+
+TEST_CASE("trs80 loader: blocking_send_stops_on_error_reply") {
+    Rig r(true);
+    r.to_syncing();
+    r.advance(400ms);
+    r.line.push("Loading ");
+    r.pump();
+    REQUIRE(r.sender.state() == Trs80LoaderSender::State::Sending);
+    const auto before = r.line.tx.size();
+    r.sleepHook = [&r] { if (r.sleeps == 3) r.line.push("Error"); };
+    r.sleeps = 0;
+    r.sender.poll();
+    CHECK(r.sender.state() == Trs80LoaderSender::State::Probing);
+    CHECK(r.line.tx.size() < before + r.opts.module.size());
 }

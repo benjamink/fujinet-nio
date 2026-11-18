@@ -19,6 +19,10 @@ struct Trs80LoaderOptions {
     std::chrono::milliseconds byteGap{2};              // minimum gap between load-module bytes
     std::chrono::milliseconds syncDelay{300};          // after the ROM's "Found Baud Rate", before the 0xFF
     std::chrono::milliseconds replyTimeout{2000};      // after the 0xFF, wait this long for "Loading "
+    // Optional pacing hook. When set, one poll() in the Sending state streams the whole module, calling
+    // sleep(byteGap) between bytes (use it where the main loop ticks slower than byteGap, e.g. FreeRTOS at 100 Hz).
+    // When empty, poll() writes one byte per call and never faster than byteGap.
+    std::function<void(std::chrono::microseconds)> sleep;
 };
 
 // Sends the Model 4P's ROM serial loader (Right-Shift + Reset) a load module, by itself.

@@ -118,6 +118,17 @@ void Trs80LoaderSender::poll()
     case State::Sending:
         drain_and_sniff();
         if (_state != State::Sending) break;
+        if (_opts.sleep) {
+            while (_state == State::Sending && _sendIndex < _opts.module.size()) {
+                _inner.write(&_opts.module[_sendIndex], 1);
+                ++_sendIndex;
+                if (_sendIndex < _opts.module.size())
+                    _opts.sleep(std::chrono::duration_cast<std::chrono::microseconds>(_opts.byteGap));
+                drain_and_sniff();  // "Error" from the ROM aborts the send
+            }
+            if (_state == State::Sending) enter_idle(_clock());
+            break;
+        }
         if (now >= _nextByteAt && _sendIndex < _opts.module.size()) {
             _inner.write(&_opts.module[_sendIndex], 1);
             ++_sendIndex;
