@@ -516,6 +516,7 @@ extern "C" void app_main(void)
     // Turn our own tags back up a bit
     esp_log_level_set("button",      ESP_LOG_INFO);
     esp_log_level_set("clock",       ESP_LOG_INFO);
+    esp_log_level_set("trs80loader", ESP_LOG_INFO);
     esp_log_level_set("config",      ESP_LOG_INFO);
     esp_log_level_set("console",     ESP_LOG_INFO);
     esp_log_level_set("core",        ESP_LOG_INFO);
