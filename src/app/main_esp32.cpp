@@ -42,6 +42,7 @@ extern "C" {
 #include "fujinet/diag/diagnostic_registry.h"
 #include "fujinet/fs/boot_mount.h"
 #include "fujinet/hotsync/hotsync_init.h"
+#include "fujinet/io/msdos_bootstrap_setup.h"
 #include "fujinet/io/trs80_loader_setup.h"
 #include "esp_rom_sys.h"
 
@@ -224,6 +225,7 @@ extern "C" void fujinet_core_task(void* arg)
     auto modemDiag = fujinet::diag::create_modem_diagnostic_provider(core);
     auto appStoreDiag = fujinet::diag::create_app_store_diagnostic_provider(core);
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> uartChannelDiag;
+    std::unique_ptr<fujinet::diag::IDiagnosticProvider> msdosBootDiag;
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> packetLinkDiag;
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> bootDiag;
     diagRegistry.add_provider(*coreDiag);
@@ -365,11 +367,26 @@ extern "C" void fujinet_core_task(void* arg)
         }
     }
 
+    // MS-DOS serial bootstrap (msdos.bootstrap on the console): only where nothing else shares the line.
+    std::unique_ptr<fujinet::io::MsdosBootstrapSender> msdosBoot;
+    if (channel && !trs80Loader && !(hotsync && hotsync->bus_line_coordinator())) {
+        msdosBoot = fujinet::io::make_msdos_bootstrap_sender(
+            *channel, config.msdosBootstrap, core.storageManager(), [] { return std::chrono::steady_clock::now(); });
+        if (msdosBoot) {
+            msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(*msdosBoot, services.fuji);
+            diagRegistry.add_provider(*msdosBootDiag);
+        }
+    }
+
     if (channel) {
-        core::setup_transports(core, trs80Loader ? static_cast<fujinet::io::Channel&>(*trs80Loader) : *channel,
-                               profile, &config,
-                               trs80Loader ? static_cast<fujinet::io::IBusLineCoordinator*>(trs80Loader.get())
-                                           : (hotsync ? hotsync->bus_line_coordinator() : nullptr));
+        fujinet::io::Channel& busChannel = trs80Loader ? static_cast<fujinet::io::Channel&>(*trs80Loader)
+                                         : msdosBoot   ? static_cast<fujinet::io::Channel&>(*msdosBoot)
+                                                       : *channel;
+        fujinet::io::IBusLineCoordinator* busCoordinator =
+            trs80Loader ? static_cast<fujinet::io::IBusLineCoordinator*>(trs80Loader.get())
+            : msdosBoot ? static_cast<fujinet::io::IBusLineCoordinator*>(msdosBoot.get())
+                        : (hotsync ? hotsync->bus_line_coordinator() : nullptr);
+        core::setup_transports(core, busChannel, profile, &config, busCoordinator);
         FN_ELOG("transport initialized");
     }
 
@@ -462,6 +479,7 @@ extern "C" void fujinet_core_task(void* arg)
         if (atariSioIngress) atariSioIngress->poll();
 #endif
         if (trs80Loader) trs80Loader->poll();
+        if (msdosBoot) msdosBoot->poll();
         core.tick();
 
         // start phase-1 services after a small delay

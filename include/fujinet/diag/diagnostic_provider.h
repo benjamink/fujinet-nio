@@ -13,6 +13,7 @@ namespace fujinet::core { class FujinetCore; }
 namespace fujinet::io {
 class Channel;
 class FujiDevice;
+class MsdosBootstrapSender;
 }
 
 namespace fujinet::net { class INetworkLink; }
@@ -71,6 +72,12 @@ std::unique_ptr<IDiagnosticProvider> create_packet_link_diagnostic_provider(
 // Boot configuration (boot.mode / config_uri / readonly in fujinet.yaml): view, change and save.
 // Changes apply at the next start. Returns nullptr without a FujiDevice.
 std::unique_ptr<IDiagnosticProvider> create_boot_diagnostic_provider(::fujinet::io::FujiDevice* fuji);
+
+// MS-DOS serial bootstrap (docs/msdos_bootstrap.md): msdos.bootstrap / load / cancel / status, and
+// msdos.get / set / save for the msdos_bootstrap block of fujinet.yaml (needs `fuji`, which may be null).
+std::unique_ptr<IDiagnosticProvider> create_msdos_bootstrap_diagnostic_provider(
+    ::fujinet::io::MsdosBootstrapSender& sender,
+    ::fujinet::io::FujiDevice* fuji);
 
 // ESP32 UartChannel: inspect/change host UART (FujiBus) settings. Returns nullptr on POSIX or non-UART channel.
 // Also found beneath a packet link.

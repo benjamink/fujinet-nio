@@ -1,0 +1,117 @@
+# MS-DOS serial bootstrap
+
+FujiNet can put files onto an MS-DOS PC that has nothing but `COMMAND.COM`
+(no `DEBUG`, no BASIC, no `MODE`, no floppy with the driver on it), over the
+RS-232 line it normally speaks FujiBus on. That is how `FUJINET.SYS` gets onto
+a bare PC the first time.
+
+It is the host side of the serial bootstrap in
+[fujinet-msdos-rs232-bootstrap](https://github.com/benjamink/fujinet-msdos-rs232-bootstrap),
+built into the firmware: FujiNet replaces the Linux machine running
+`sendkermit.py`.
+
+## On the PC
+
+| Step | On the PC | What FujiNet does |
+|---|---|---|
+| 1 | (nothing yet) | `msdos.bootstrap FUJINET.SYS` on the FujiNet console |
+| 2 | `COPY COM1 MKLOAD.BAT` (within `preamble_seconds`) | sends blank lines, then `MKLOAD.BAT` and Ctrl-Z, at 2400 baud |
+| 3 | `MKLOAD` (builds `LOAD.COM`, 1554 bytes) | waits at 9600 baud |
+| 4 | `LOAD FUJINET.SYS` | sends the file in checksummed 1 KB blocks |
+| 5 | `ECHO DEVICE=FUJINET.SYS FUJI_PORT=1 FUJI_BPS=115200>>CONFIG.SYS`, then reboot | gives the line back to FujiBus at the bus rate |
+
+Each `LOAD` takes the next file named on `msdos.bootstrap`, in order. Once
+every one has gone, FujiBus has the line again. `LOAD.COM` stays on the PC;
+`msdos.load <file ...>` serves more files later without sending the batch
+file again.
+
+A loader that names its file (`?NAME\r` before its first `N`) gets that file
+from `msdos_bootstrap.dir`, whatever the queue holds, or an `X` when there is
+none. `msdos.bootstrap` or `msdos.load` with no files serves only such
+requests, until nothing has asked for `idle_seconds`. The `LOAD.COM` built by
+the current `MKLOAD.BAT` does not name its file yet.
+
+## Files
+
+`msdos_bootstrap.dir` (default `flash:/boot/msdos/bootstrap`) holds
+`MKLOAD.BAT` and the files `LOAD` may fetch. File names are bare DOS names
+(no path; the name as given, upper case or lower case on the FujiNet side).
+Generate `MKLOAD.BAT` with the bootstrap repo:
+
+```sh
+python3 sendkermit.py --com 1 --baud 9600 --write-bat MKLOAD.BAT
+```
+
+Its COM port and `--baud` are baked into `LOAD.COM`: `load_baud` must be the
+same rate. On POSIX the directory is under `fujinet-data` (`host:/msdos`, for
+example).
+
+## The line
+
+- `msdos.bootstrap` takes the line from FujiBus at once. A FujiBus request
+  partly received is dropped, and FujiBus writes are dropped while the
+  bootstrap holds the line (`fujibus_writes_dropped` in `msdos.status`).
+- Where the line can change rate (the ESP32 UART, a POSIX serial port) the
+  bootstrap sets `batch_baud`, then `load_baud`, and puts the bus rate back
+  afterwards. On a pty or TCP serial bridge the rate means nothing and is left
+  alone.
+- Batch characters are paced: each one's own time on the wire plus
+  `char_delay_ms`. Slow PCs (the AT&T 6300) overrun in DOS's COM driver on
+  back-to-back characters. The ESP32 main loop sends at most one character per
+  pass (about 10 ms), so the batch file takes about 20-40 s there.
+- It shares the line with nothing else: with a Palm cradle
+  (`hotsync.cradle`) or the TRS-80 loader (`trs80_loader.enabled`) on, there
+  is no bootstrap and no `msdos.*` commands. It needs a byte-stream FujiBus
+  channel; a packet link has none.
+
+### Cable
+
+The PC BIOS and DOS's COM driver only receive while DSR is asserted. The
+FN-RS232 boards assert DSR from start-up (the ESP32 UART drives the board's
+DSR pin, as the legacy firmware does), so a straight DB9 cable carries it to
+the PC. `LOAD.COM` drives the UART itself and needs no CTS; DOS sending to
+COM1 (`ECHO ...>COM1`) does. If `COPY COM1` never ends, check DSR at the PC
+first: see the bootstrap repo's README, "Cable".
+
+## Settings
+
+`fujinet.yaml`:
+
+```yaml
+msdos_bootstrap:
+  dir: "flash:/boot/msdos/bootstrap"
+  batch: "MKLOAD.BAT"
+  batch_baud: 2400        # the PC's COM port at boot
+  load_baud: 9600         # what MKLOAD.BAT was made for
+  char_delay_ms: 5        # extra gap between batch characters
+  preamble_seconds: 20    # blank lines first: time to type COPY
+  idle_seconds: 600       # give the line back after this long without a LOAD
+```
+
+`msdos.get`, `msdos.set <field> <value>` and `msdos.save` view, change and
+save them from the console; a change is used from the next `msdos.bootstrap`,
+no restart needed.
+
+## Console
+
+| Command | |
+|---|---|
+| `msdos.bootstrap [file ...]` | send `MKLOAD.BAT`, then serve the files |
+| `msdos.load [file ...]` | serve the files; `LOAD.COM` is already on the PC |
+| `msdos.status` | state, batch and file progress, queue, resends |
+| `msdos.cancel` | give the line back to FujiBus now |
+| `msdos.get` / `msdos.set` / `msdos.save` | the settings above |
+
+## Wire format
+
+From the PC: `?NAME\r` (optional, before `N`), `N` (ready, or resend the
+block), `K` (block received), `X` (aborted).
+
+To the PC: `02h, seq, lenlo, lenhi, data[len], sumlo, sumhi`. The sum is the
+16-bit sum of `seq`, `lenlo`, `lenhi` and every data byte; `seq` counts from 0
+per file; a block with `len` 0 ends the file. `X` answers a request for a
+file that is not there.
+
+The implementation is `io::MsdosBootstrapSender`
+(`include/fujinet/io/msdos_bootstrap_sender.h`). Its tests are
+`tests/test_msdos_bootstrap.cpp`.

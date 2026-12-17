@@ -70,3 +70,8 @@ already ran with the generic default has it saved in `fujinet.yaml` (on the SD
 card when one is mounted, otherwise in flash, mirrored), so set it with
 `boot.set` there. `./build.sh -f` rewrites the whole flash filesystem, so a
 `fujinet.yaml` kept in flash is lost by it, and the profile default applies again.
+
+MS-DOS serial bootstrap files (`MKLOAD.BAT`, `FUJINET.SYS`, ...) go in
+`msdos/bootstrap/` here, which `boot_images = msdos` packs; the firmware reads
+them from `flash:/boot/msdos/bootstrap` (`msdos_bootstrap.dir`). See
+[`docs/msdos_bootstrap.md`](../../../docs/msdos_bootstrap.md).

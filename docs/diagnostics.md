@@ -111,6 +111,24 @@ default `config_uri` comes from the build profile
 `flash:/boot/atari/autorun.atr`; other builds use `persist:/boot/autorun.img`.
 See [`distfiles/esp32-data/boot/README.md`](../distfiles/esp32-data/boot/README.md).
 
+### Provider: `msdos`
+
+Created with `fujinet::diag::create_msdos_bootstrap_diagnostic_provider(sender, fuji)`
+on POSIX and ESP32 when the FujiBus line is a byte stream that nothing else
+shares (no Palm cradle, no TRS-80 loader). It runs the MS-DOS serial bootstrap
+([MS-DOS serial bootstrap](msdos_bootstrap.md)) and exposes the
+`msdos_bootstrap:` section of `fujinet.yaml`:
+
+- `msdos.bootstrap [file ...]` — take the line, send `MKLOAD.BAT` to the PC's
+  `COPY COM1`, then serve the files to `LOAD.COM`, in order
+- `msdos.load [file ...]` — the same without the batch file
+- `msdos.status` — `state`, batch and file progress, `queue`, `files_sent`,
+  `resends`, `fujibus_writes_dropped` and the `last` event
+- `msdos.cancel` — give the line back to FujiBus
+- `msdos.get` / `msdos.set <field> <value>` / `msdos.save` — `dir`, `batch`,
+  `batch_baud`, `load_baud`, `char_delay_ms`, `preamble_seconds`,
+  `idle_seconds`; a change applies from the next `msdos.bootstrap`
+
 ### Provider: `sio` (Atari physical SIO build only)
 
 Created with `fujinet::diag::create_atari_sio_diagnostic_provider(snapshot, reset)`

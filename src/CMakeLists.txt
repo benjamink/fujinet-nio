@@ -30,6 +30,7 @@ set(FN_IDF_SOURCES
         lib/diagnostic_core_provider.cpp
         lib/diagnostic_disk_provider.cpp
         lib/diagnostic_modem_provider.cpp
+        lib/diagnostic_msdos_bootstrap_provider.cpp
         lib/diagnostic_network_provider.cpp
         lib/diagnostic_parse.cpp
         lib/diagnostic_registry.cpp
@@ -72,6 +73,8 @@ set(FN_IDF_SOURCES
         lib/image/output_format.cpp
         lib/image/stb_image_impl.cpp
         lib/image_content_translator.cpp
+        lib/msdos_bootstrap_sender.cpp
+        lib/msdos_bootstrap_setup.cpp
         lib/iec_bus.cpp
         lib/iec_device_set.cpp
         lib/iec_drive_frontend.cpp
