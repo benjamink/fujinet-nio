@@ -61,8 +61,9 @@ example).
   pass (about 10 ms), so the batch file takes about 20-40 s there.
 - It shares the line with nothing else: with a Palm cradle
   (`hotsync.cradle`) or the TRS-80 loader (`trs80_loader.enabled`) on, there
-  is no bootstrap and no `msdos.*` commands. It needs a byte-stream FujiBus
-  channel; a packet link has none.
+  is no bootstrap: `msdos.status` says `enabled: no` and why (`trs80.set
+  enabled false`, `trs80.save` and a restart free the line from the TRS-80
+  loader). It needs a byte-stream FujiBus channel; a packet link has none.
 
 ### Cable
 
@@ -98,7 +99,7 @@ no restart needed.
 |---|---|
 | `msdos.bootstrap [file ...]` | send `MKLOAD.BAT`, then serve the files |
 | `msdos.load [file ...]` | serve the files; `LOAD.COM` is already on the PC |
-| `msdos.status` | state, batch and file progress, queue, resends |
+| `msdos.status` | enabled or not (and why), state, batch and file progress, queue, resends |
 | `msdos.cancel` | give the line back to FujiBus now |
 | `msdos.get` / `msdos.set` / `msdos.save` | the settings above |
 

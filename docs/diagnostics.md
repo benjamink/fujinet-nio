@@ -113,11 +113,17 @@ See [`distfiles/esp32-data/boot/README.md`](../distfiles/esp32-data/boot/README.
 
 ### Provider: `trs80`
 
-Created with `fujinet::diag::create_trs80_loader_diagnostic_provider(fuji)` on
-POSIX and ESP32, for any build with a `FujiDevice`. It exposes the
+Created with `fujinet::diag::create_trs80_loader_diagnostic_provider(fuji, sender, reason)`
+on POSIX and ESP32, for any build with a `FujiDevice`. It exposes the
 `trs80_loader:` section of `fujinet.yaml` (the TRS-80 Model 4P ROM loader
 sender):
 
+- `trs80.status` — `enabled: yes` with the sender's `state` (`idle`,
+  `probing`, `syncing`, `sending`) and its `module` (path and size), or
+  `enabled: no` with a `reason` (`trs80_loader.enabled is false`, the Palm
+  cradle has the line, the load module cannot be read, no serial line). An
+  `after restart:` line shows a saved `enabled` that differs from what is
+  running.
 - `trs80.get` — `enabled`, `path`, `probe_interval_ms` and `idle_seconds`
 - `trs80.set <enabled|path|probe_interval_ms|idle_seconds> <value>` — change
   one setting in memory
@@ -127,16 +133,19 @@ The sender is set up at start-up, so a change applies after a restart.
 
 ### Provider: `msdos`
 
-Created with `fujinet::diag::create_msdos_bootstrap_diagnostic_provider(sender, fuji)`
-on POSIX and ESP32 when the FujiBus line is a byte stream that nothing else
-shares (no Palm cradle, no TRS-80 loader). It runs the MS-DOS serial bootstrap
-([MS-DOS serial bootstrap](msdos_bootstrap.md)) and exposes the
-`msdos_bootstrap:` section of `fujinet.yaml`:
+Created with `fujinet::diag::create_msdos_bootstrap_diagnostic_provider(sender, fuji, reason)`
+on POSIX and ESP32 in every build with a FujiBus channel. It runs the MS-DOS
+serial bootstrap ([MS-DOS serial bootstrap](msdos_bootstrap.md)) and exposes
+the `msdos_bootstrap:` section of `fujinet.yaml`. The bootstrap is available
+only where nothing else shares the serial line (no TRS-80 loader, no Palm
+cradle) and the line is a byte stream; elsewhere `sender` is null,
+`msdos.status` says `enabled: no` with the `reason`, and `msdos.bootstrap`,
+`msdos.load` and `msdos.cancel` answer not-ready with it.
 
 - `msdos.bootstrap [file ...]` — take the line, send `MKLOAD.BAT` to the PC's
   `COPY COM1`, then serve the files to `LOAD.COM`, in order
 - `msdos.load [file ...]` — the same without the batch file
-- `msdos.status` — `state`, batch and file progress, `queue`, `files_sent`,
+- `msdos.status` — `enabled: yes` or `enabled: no` and a `reason`; then `state`, batch and file progress, `queue`, `files_sent`,
   `resends`, `fujibus_writes_dropped` and the `last` event
 - `msdos.cancel` — give the line back to FujiBus
 - `msdos.get` / `msdos.set <field> <value>` / `msdos.save` — `dir`, `batch`,

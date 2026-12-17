@@ -17,9 +17,11 @@ namespace {
 
 class MsdosBootstrapDiagnosticProvider final : public IDiagnosticProvider {
 public:
-    MsdosBootstrapDiagnosticProvider(io::MsdosBootstrapSender& sender, io::FujiDevice* fuji)
-        : _sender(sender), _fuji(fuji)
-    {}
+    MsdosBootstrapDiagnosticProvider(io::MsdosBootstrapSender* sender, io::FujiDevice* fuji, std::string inactive)
+        : _sender(sender), _fuji(fuji), _inactive(std::move(inactive))
+    {
+        if (_inactive.empty()) _inactive = "not available in this build";
+    }
 
     std::string_view provider_id() const noexcept override { return "msdos"; }
 
@@ -27,7 +29,7 @@ public:
     {
         out.push_back(DiagCommandSpec{
             .name = "msdos.status",
-            .summary = "show the MS-DOS serial bootstrap's progress",
+            .summary = "show whether the MS-DOS serial bootstrap is enabled, and its progress",
             .usage = "msdos.status",
             .safe = true,
         });
@@ -76,11 +78,15 @@ public:
         }
         const std::string_view cmd = args.argv[0];
         if (cmd == "msdos.status") return cmd_status();
-        if (cmd == "msdos.bootstrap") return cmd_start(args, true);
-        if (cmd == "msdos.load") return cmd_start(args, false);
-        if (cmd == "msdos.cancel") {
-            _sender.cancel();
-            return DiagResult::ok("FujiBus has the line\r\n");
+        if (cmd == "msdos.bootstrap" || cmd == "msdos.load" || cmd == "msdos.cancel") {
+            if (_sender == nullptr) {
+                return DiagResult::not_ready("the MS-DOS bootstrap is disabled: " + _inactive);
+            }
+            if (cmd == "msdos.cancel") {
+                _sender->cancel();
+                return DiagResult::ok("FujiBus has the line\r\n");
+            }
+            return cmd_start(args, cmd == "msdos.bootstrap");
         }
         if (cmd == "msdos.get") return cmd_get();
         if (cmd == "msdos.set") return cmd_set(args);
@@ -99,24 +105,24 @@ private:
             if (!io::msdos_bootstrap_name_ok(name)) {
                 return DiagResult::invalid_args("not a DOS file name: " + name);
             }
-            if (!_sender.read_file(name)) {
+            if (!_sender->read_file(name)) {
                 return DiagResult::not_found("no " + name + " in " + cfg().dir);
             }
             files.push_back(std::move(name));
         }
         std::vector<std::uint8_t> batch;
         if (withBatch) {
-            auto data = _sender.read_file(cfg().batch);
+            auto data = _sender->read_file(cfg().batch);
             if (!data || data->empty()) {
                 return DiagResult::not_found("no batch file " + cfg().batch + " in " + cfg().dir);
             }
             batch = std::move(*data);
         }
         std::string error;
-        if (!_sender.start(std::move(batch), files, error)) {
+        if (!_sender->start(std::move(batch), files, error)) {
             return DiagResult::busy(error);
         }
-        const auto o = _sender.options();
+        const auto o = _sender->options();
         std::string text;
         if (withBatch) {
             text += "The serial line is the PC's now (FujiBus is off until the bootstrap ends).\r\n";
@@ -140,8 +146,11 @@ private:
 
     DiagResult cmd_status()
     {
-        const auto s = _sender.status();
-        std::string text;
+        if (_sender == nullptr) {
+            return DiagResult::ok("enabled: no\r\nreason: " + _inactive + "\r\n");
+        }
+        const auto s = _sender->status();
+        std::string text = "enabled: yes\r\n";
         text += "state: ";
         text += io::MsdosBootstrapSender::state_name(s.state);
         text += "\r\n";
@@ -220,7 +229,7 @@ private:
                     "idle_seconds)");
             }
         }
-        _sender.set_options(io::msdos_bootstrap_options(c));
+        if (_sender) _sender->set_options(io::msdos_bootstrap_options(c));
         return DiagResult::ok("msdos_bootstrap." + std::string(field) +
                               " set; used from the next msdos.bootstrap (msdos.save keeps it)");
     }
@@ -234,17 +243,19 @@ private:
         return DiagResult::ok("saved msdos_bootstrap settings to the config store");
     }
 
-    io::MsdosBootstrapSender& _sender;
+    io::MsdosBootstrapSender* _sender;
     io::FujiDevice* _fuji;
+    std::string _inactive;
     config::MsdosBootstrapConfig _local;
 };
 
 } // namespace
 
-std::unique_ptr<IDiagnosticProvider> create_msdos_bootstrap_diagnostic_provider(io::MsdosBootstrapSender& sender,
-                                                                                io::FujiDevice* fuji)
+std::unique_ptr<IDiagnosticProvider> create_msdos_bootstrap_diagnostic_provider(io::MsdosBootstrapSender* sender,
+                                                                                io::FujiDevice* fuji,
+                                                                                std::string inactiveReason)
 {
-    return std::make_unique<MsdosBootstrapDiagnosticProvider>(sender, fuji);
+    return std::make_unique<MsdosBootstrapDiagnosticProvider>(sender, fuji, std::move(inactiveReason));
 }
 
 } // namespace fujinet::diag

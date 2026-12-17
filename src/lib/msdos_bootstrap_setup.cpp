@@ -92,4 +92,16 @@ std::unique_ptr<MsdosBootstrapSender> make_msdos_bootstrap_sender(Channel& inner
                                                   std::move(now));
 }
 
+std::string msdos_bootstrap_inactive_reason(bool trs80LoaderOwnsLine, bool cradleOwnsLine, bool running)
+{
+    if (running) return {};
+    if (trs80LoaderOwnsLine) {
+        return "the TRS-80 loader has the serial line (trs80.set enabled false, trs80.save, restart)";
+    }
+    if (cradleOwnsLine) {
+        return "the Palm cradle has the serial line (hotsync.set cradle 0, hotsync.save, restart)";
+    }
+    return "the FujiBus line is a packet link, not a serial line";
+}
+
 } // namespace fujinet::io

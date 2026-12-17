@@ -441,7 +441,7 @@ TEST_CASE("msdos diagnostics: settings, start, status and cancel")
     r.files["FUJINET.SYS"] = bytes("drv");
     io::FujiDevice fuji(nullptr, nullptr);
     fuji.config_mut().msdosBootstrap.dir = "flash:/boot/msdos/bootstrap";
-    auto provider = diag::create_msdos_bootstrap_diagnostic_provider(r.sender, &fuji);
+    auto provider = diag::create_msdos_bootstrap_diagnostic_provider(&r.sender, &fuji);
 
     std::vector<diag::DiagCommandSpec> specs;
     provider->list_commands(specs);
@@ -471,7 +471,7 @@ TEST_CASE("msdos diagnostics: settings, start, status and cancel")
     CHECK(run_cmd(*provider, {"msdos.load"}).status == diag::DiagStatus::Busy);
 
     res = run_cmd(*provider, {"msdos.status"});
-    CHECK(res.text.find("state: preamble\r\n") != std::string::npos);
+    CHECK(res.text.rfind("enabled: yes\r\nstate: preamble\r\n", 0) == 0);
     CHECK(res.text.find("queue: FUJINET.SYS\r\n") != std::string::npos);
 
     run_cmd(*provider, {"msdos.cancel"});
@@ -481,4 +481,32 @@ TEST_CASE("msdos diagnostics: settings, start, status and cancel")
 
     r.files.erase("MKLOAD.BAT");
     CHECK(run_cmd(*provider, {"msdos.bootstrap"}).status == diag::DiagStatus::NotFound);
+}
+
+TEST_CASE("msdos diagnostics: where the bootstrap is not available, status says why and the commands refuse")
+{
+    io::FujiDevice fuji(nullptr, nullptr);
+    const std::string why = msdos_bootstrap_inactive_reason(true, false, false);
+    auto provider = diag::create_msdos_bootstrap_diagnostic_provider(nullptr, &fuji, why);
+
+    auto res = run_cmd(*provider, {"msdos.status"});
+    CHECK(res.status == diag::DiagStatus::Ok);
+    CHECK(res.text == "enabled: no\r\nreason: " + why + "\r\n");
+    for (const char* cmd : {"msdos.bootstrap", "msdos.load", "msdos.cancel"}) {
+        res = run_cmd(*provider, {cmd});
+        CHECK(res.status == diag::DiagStatus::NotReady);
+        CHECK(res.text.find(why) != std::string::npos);
+    }
+    // The settings still work, ready for when the line is free.
+    CHECK(run_cmd(*provider, {"msdos.set", "load_baud", "4800"}).status == diag::DiagStatus::Ok);
+    CHECK(fuji.config().msdosBootstrap.loadBaud == 4800);
+    CHECK(run_cmd(*provider, {"msdos.get"}).text.find("load_baud: 4800\r\n") != std::string::npos);
+}
+
+TEST_CASE("msdos bootstrap: why it is not available")
+{
+    CHECK(msdos_bootstrap_inactive_reason(false, false, true).empty());
+    CHECK(msdos_bootstrap_inactive_reason(true, false, false).find("TRS-80 loader") != std::string::npos);
+    CHECK(msdos_bootstrap_inactive_reason(false, true, false).find("Palm cradle") != std::string::npos);
+    CHECK(msdos_bootstrap_inactive_reason(false, false, false).find("packet link") != std::string::npos);
 }

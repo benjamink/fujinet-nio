@@ -369,14 +369,19 @@ extern "C" void fujinet_core_task(void* arg)
     }
 
     // MS-DOS serial bootstrap (msdos.bootstrap on the console): only where nothing else shares the line.
+    const bool cradleOwnsLine = hotsync && hotsync->bus_line_coordinator();
     std::unique_ptr<fujinet::io::MsdosBootstrapSender> msdosBoot;
-    if (channel && !trs80Loader && !(hotsync && hotsync->bus_line_coordinator())) {
-        msdosBoot = fujinet::io::make_msdos_bootstrap_sender(
-            *channel, config.msdosBootstrap, core.storageManager(), [] { return std::chrono::steady_clock::now(); });
-        if (msdosBoot) {
-            msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(*msdosBoot, services.fuji);
-            diagRegistry.add_provider(*msdosBootDiag);
+    if (channel) {
+        if (!trs80Loader && !cradleOwnsLine) {
+            msdosBoot = fujinet::io::make_msdos_bootstrap_sender(
+                *channel, config.msdosBootstrap, core.storageManager(),
+                [] { return std::chrono::steady_clock::now(); });
         }
+        msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(
+            msdosBoot.get(), services.fuji,
+            fujinet::io::msdos_bootstrap_inactive_reason(trs80Loader != nullptr, cradleOwnsLine,
+                                                         msdosBoot != nullptr));
+        diagRegistry.add_provider(*msdosBootDiag);
     }
 
     if (channel) {
@@ -394,7 +399,10 @@ extern "C" void fujinet_core_task(void* arg)
     // Not tied to a Channel: the Atari SIO profile has none, and still needs boot.* on the console.
     bootDiag = fujinet::diag::create_boot_diagnostic_provider(services.fuji);
     if (bootDiag) diagRegistry.add_provider(*bootDiag);
-    trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(services.fuji);
+    trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(
+        services.fuji, trs80Loader.get(),
+        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, channel != nullptr, cradleOwnsLine,
+                                                  trs80Loader != nullptr));
     if (trs80Diag) diagRegistry.add_provider(*trs80Diag);
 
     // If we load config at this point to find out if the services should be enabled or not, it adds 80ms before the main loop starts

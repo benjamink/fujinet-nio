@@ -3,6 +3,7 @@
 #include "fujinet/config/fuji_config.h"
 #include "fujinet/diag/diagnostic_parse.h"
 #include "fujinet/io/devices/fuji_device.h"
+#include "fujinet/io/trs80_loader_sender.h"
 
 #include <string>
 #include <string_view>
@@ -33,12 +34,22 @@ constexpr const char* kUsage = "usage: trs80.set <enabled|path|probe_interval_ms
 
 class Trs80LoaderDiagnosticProvider final : public IDiagnosticProvider {
 public:
-    explicit Trs80LoaderDiagnosticProvider(io::FujiDevice& fuji) : _fuji(fuji) {}
+    Trs80LoaderDiagnosticProvider(io::FujiDevice& fuji, const io::Trs80LoaderSender* sender, std::string inactive)
+        : _fuji(fuji), _sender(sender), _inactive(std::move(inactive)), _wasEnabled(fuji.config().trs80Loader.enabled)
+    {
+        if (_inactive.empty()) _inactive = "not running";
+    }
 
     std::string_view provider_id() const noexcept override { return "trs80"; }
 
     void list_commands(std::vector<DiagCommandSpec>& out) const override
     {
+        out.push_back(DiagCommandSpec{
+            .name = "trs80.status",
+            .summary = "show whether the TRS-80 loader is enabled, and what it is doing",
+            .usage = "trs80.status",
+            .safe = true,
+        });
         out.push_back(DiagCommandSpec{
             .name = "trs80.get",
             .summary = "show the TRS-80 loader settings (trs80_loader in fujinet.yaml)",
@@ -65,6 +76,7 @@ public:
             return DiagResult::invalid_args("missing command");
         }
         const std::string_view cmd = args.argv[0];
+        if (cmd == "trs80.status") return cmd_status();
         if (cmd == "trs80.get") return cmd_get();
         if (cmd == "trs80.set") return cmd_set(args);
         if (cmd == "trs80.save") return cmd_save();
@@ -72,6 +84,26 @@ public:
     }
 
 private:
+    DiagResult cmd_status()
+    {
+        std::string text;
+        if (_sender != nullptr) {
+            text += "enabled: yes\r\n";
+            text += "state: ";
+            text += io::Trs80LoaderSender::state_name(_sender->state());
+            text += "\r\nmodule: " + _fuji.config().trs80Loader.path + " (" + std::to_string(_sender->module_size()) +
+                    " bytes)\r\n";
+        } else {
+            text += "enabled: no\r\nreason: " + _inactive + "\r\n";
+        }
+        const bool configured = _fuji.config().trs80Loader.enabled;
+        if (configured != _wasEnabled) {
+            text += std::string("after restart: trs80_loader.enabled is now ") + (configured ? "true" : "false") +
+                    "\r\n";
+        }
+        return DiagResult::ok(std::move(text));
+    }
+
     DiagResult cmd_get()
     {
         const auto& c = _fuji.config().trs80Loader;
@@ -127,16 +159,21 @@ private:
     }
 
     io::FujiDevice& _fuji;
+    const io::Trs80LoaderSender* _sender;
+    std::string _inactive;
+    bool _wasEnabled; // trs80_loader.enabled as the sender was set up at start
 };
 
 } // namespace
 
-std::unique_ptr<IDiagnosticProvider> create_trs80_loader_diagnostic_provider(io::FujiDevice* fuji)
+std::unique_ptr<IDiagnosticProvider> create_trs80_loader_diagnostic_provider(io::FujiDevice* fuji,
+                                                                             const io::Trs80LoaderSender* sender,
+                                                                             std::string inactiveReason)
 {
     if (fuji == nullptr) {
         return nullptr;
     }
-    return std::make_unique<Trs80LoaderDiagnosticProvider>(*fuji);
+    return std::make_unique<Trs80LoaderDiagnosticProvider>(*fuji, sender, std::move(inactiveReason));
 }
 
 } // namespace fujinet::diag

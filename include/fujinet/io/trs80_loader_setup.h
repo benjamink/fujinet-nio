@@ -25,4 +25,9 @@ std::unique_ptr<Trs80LoaderSender> make_trs80_loader_sender(Channel& inner,
                                                             Trs80LoaderSender::Clock now,
                                                             std::function<void(std::chrono::microseconds)> sleep = {});
 
+// Why the TRS-80 loader sender is not running, for trs80.status; empty when it is (`running`). `haveLine` is false
+// in a build with no FujiBus serial line; `cradleOwnsLine` when the Palm cradle has the line.
+std::string trs80_loader_inactive_reason(const config::Trs80LoaderConfig& cfg, bool haveLine, bool cradleOwnsLine,
+                                         bool running);
+
 } // namespace fujinet::io

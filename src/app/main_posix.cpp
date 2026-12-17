@@ -347,10 +347,6 @@ int main()
     if (bootDiag) {
         diagRegistry.add_provider(*bootDiag);
     }
-    auto trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(fujiConcrete);
-    if (trs80Diag) {
-        diagRegistry.add_provider(*trs80Diag);
-    }
 
     // Palm HotSync (FN_WITH_HOTSYNC builds). With hotsync.cradle on it puts
     // the cradle's line arbiter over `channel`, and the FujiBus transport
@@ -367,15 +363,22 @@ int main()
             [] { return std::chrono::steady_clock::now(); },
             [](std::chrono::microseconds d) { std::this_thread::sleep_for(d); });
     }
+    const bool cradleOwnsLine = hotsync && hotsync->bus_line_coordinator();
+    auto trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(
+        fujiConcrete, trs80Loader.get(),
+        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, true, cradleOwnsLine, trs80Loader != nullptr));
+    if (trs80Diag) {
+        diagRegistry.add_provider(*trs80Diag);
+    }
     // MS-DOS serial bootstrap (msdos.bootstrap on the console): only where nothing else shares the line.
-    if (!trs80Loader && !(hotsync && hotsync->bus_line_coordinator())) {
+    if (!trs80Loader && !cradleOwnsLine) {
         msdosBoot = fujinet::io::make_msdos_bootstrap_sender(
             *channel, config.msdosBootstrap, core.storageManager(), [] { return std::chrono::steady_clock::now(); });
-        if (msdosBoot) {
-            msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(*msdosBoot, fujiConcrete);
-            diagRegistry.add_provider(*msdosBootDiag);
-        }
     }
+    msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(
+        msdosBoot.get(), fujiConcrete,
+        fujinet::io::msdos_bootstrap_inactive_reason(trs80Loader != nullptr, cradleOwnsLine, msdosBoot != nullptr));
+    diagRegistry.add_provider(*msdosBootDiag);
     io::Channel& busChannel = trs80Loader ? static_cast<io::Channel&>(*trs80Loader)
                             : msdosBoot   ? static_cast<io::Channel&>(*msdosBoot)
                                           : *channel;

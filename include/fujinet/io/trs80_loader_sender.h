@@ -42,6 +42,8 @@ public:
 
     void poll();
     State state() const { return _state; }
+    std::size_t module_size() const { return _opts.module.size(); }
+    static const char* state_name(State s);
 
     // Channel
     IPacketIO* packet_io() override { return _inner.packet_io(); }

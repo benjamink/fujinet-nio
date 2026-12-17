@@ -34,4 +34,8 @@ std::unique_ptr<MsdosBootstrapSender> make_msdos_bootstrap_sender(Channel& inner
                                                                   fs::StorageManager& storage,
                                                                   MsdosBootstrapSender::Clock now);
 
+// Why the MS-DOS bootstrap is not available, for msdos.status; empty when it is (`running`). Checked in the order
+// the mains decide: the TRS-80 loader or the Palm cradle has the line, or the line is a packet link.
+std::string msdos_bootstrap_inactive_reason(bool trs80LoaderOwnsLine, bool cradleOwnsLine, bool running);
+
 } // namespace fujinet::io
