@@ -31,6 +31,7 @@ set(FN_IDF_SOURCES
         lib/diagnostic_disk_provider.cpp
         lib/diagnostic_modem_provider.cpp
         lib/diagnostic_msdos_bootstrap_provider.cpp
+        lib/diagnostic_trs80_loader_provider.cpp
         lib/diagnostic_network_provider.cpp
         lib/diagnostic_parse.cpp
         lib/diagnostic_registry.cpp

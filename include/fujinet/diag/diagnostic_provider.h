@@ -73,6 +73,10 @@ std::unique_ptr<IDiagnosticProvider> create_packet_link_diagnostic_provider(
 // Changes apply at the next start. Returns nullptr without a FujiDevice.
 std::unique_ptr<IDiagnosticProvider> create_boot_diagnostic_provider(::fujinet::io::FujiDevice* fuji);
 
+// TRS-80 loader settings (trs80_loader in fujinet.yaml): view, change and save; applied at the next start.
+// Returns nullptr without a FujiDevice.
+std::unique_ptr<IDiagnosticProvider> create_trs80_loader_diagnostic_provider(::fujinet::io::FujiDevice* fuji);
+
 // MS-DOS serial bootstrap (docs/msdos_bootstrap.md): msdos.bootstrap / load / cancel / status, and
 // msdos.get / set / save for the msdos_bootstrap block of fujinet.yaml (needs `fuji`, which may be null).
 std::unique_ptr<IDiagnosticProvider> create_msdos_bootstrap_diagnostic_provider(

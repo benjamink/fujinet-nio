@@ -158,6 +158,7 @@ set(FUJINET_NIO_SOURCES
         src/lib/diagnostic_disk_provider.cpp
         src/lib/diagnostic_modem_provider.cpp
         src/lib/diagnostic_msdos_bootstrap_provider.cpp
+        src/lib/diagnostic_trs80_loader_provider.cpp
         src/lib/diagnostic_network_provider.cpp
         src/lib/diagnostic_parse.cpp
         src/lib/diagnostic_registry.cpp

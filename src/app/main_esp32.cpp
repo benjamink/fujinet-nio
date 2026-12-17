@@ -228,6 +228,7 @@ extern "C" void fujinet_core_task(void* arg)
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> msdosBootDiag;
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> packetLinkDiag;
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> bootDiag;
+    std::unique_ptr<fujinet::diag::IDiagnosticProvider> trs80Diag;
     diagRegistry.add_provider(*coreDiag);
     diagRegistry.add_provider(*netDiag);
     diagRegistry.add_provider(*diskDiag);
@@ -393,6 +394,8 @@ extern "C" void fujinet_core_task(void* arg)
     // Not tied to a Channel: the Atari SIO profile has none, and still needs boot.* on the console.
     bootDiag = fujinet::diag::create_boot_diagnostic_provider(services.fuji);
     if (bootDiag) diagRegistry.add_provider(*bootDiag);
+    trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(services.fuji);
+    if (trs80Diag) diagRegistry.add_provider(*trs80Diag);
 
     // If we load config at this point to find out if the services should be enabled or not, it adds 80ms before the main loop starts
     fujinet::core::register_host_service(core);

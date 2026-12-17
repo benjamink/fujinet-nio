@@ -347,6 +347,10 @@ int main()
     if (bootDiag) {
         diagRegistry.add_provider(*bootDiag);
     }
+    auto trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(fujiConcrete);
+    if (trs80Diag) {
+        diagRegistry.add_provider(*trs80Diag);
+    }
 
     // Palm HotSync (FN_WITH_HOTSYNC builds). With hotsync.cradle on it puts
     // the cradle's line arbiter over `channel`, and the FujiBus transport
