@@ -71,6 +71,13 @@ card when one is mounted, otherwise in flash, mirrored), so set it with
 `boot.set` there. `./build.sh -f` rewrites the whole flash filesystem, so a
 `fujinet.yaml` kept in flash is lost by it, and the profile default applies again.
 
+The MS-DOS utility disk, `msdos/autorun.img` (config-nio and the `F` tools),
+needs no yaml: an RS-232 unit in MS-DOS mode (TRS-80 loader off) mounts
+`flash:/boot/msdos/autorun.img` while `boot.config_uri` is the generic default,
+and `FUJINET.SYS` shows it on the PC's first free drive letter. Build it with
+`scripts/build.sh msdos-boot-disk` in the workspace. See
+[`docs/msdos_bootstrap.md`](../../../docs/msdos_bootstrap.md), "The utility disk".
+
 MS-DOS serial bootstrap files (`MKLOAD.BAT`, `FUJINET.SYS`, ...) go in
 `msdos/bootstrap/` here, which `boot_images = msdos` packs; the firmware reads
 them from `flash:/boot/msdos/bootstrap` (`msdos_bootstrap.dir`). See

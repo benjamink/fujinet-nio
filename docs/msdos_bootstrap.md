@@ -31,6 +31,29 @@ none. `msdos.bootstrap` or `msdos.load` with no files serves only such
 requests, until nothing has asked for `idle_seconds`. The `LOAD.COM` built by
 the current `MKLOAD.BAT` does not name its file yet.
 
+## The utility disk
+
+Once `FUJINET.SYS` is loaded, the FujiNet mounts the MS-DOS utility disk,
+`flash:/boot/msdos/autorun.img` (label `FNBOOT`): `CONFIG.EXE` (config-nio)
+and the `F` tools (`FHOST`, `FLS`, `FMOUNT`, `FDRIVE`, ...). `FUJINET.SYS`
+mounts it into slot 0 when it starts, and its first unit shows slot 0, so the
+disk is on the first drive letter DOS has free: `C:` on a PC without a hard
+disk, `D:` with one. `C:CONFIG` (or `D:CONFIG`) starts the config app.
+
+The firmware picks this disk in MS-DOS mode, that is when the MS-DOS bootstrap
+has the serial line (`msdos.status` says `enabled: yes`; the TRS-80 loader is
+off), while `boot.mode` is `config` and `boot.config_uri` is still the generic
+default, `persist:/boot/autorun.img`, with no file there. A `boot.config_uri`
+set on the console or in `fujinet.yaml` wins, so does a disk at the generic
+path, and `boot.mode normal` mounts nothing. The choice is not saved:
+`boot.get` and `fujinet.yaml` keep the generic default, and the startup log
+says `MS-DOS mode: boot disk flash:/boot/msdos/autorun.img`.
+
+The disk is built by `nio-core-apps` (`scripts/build.sh msdos-boot-disk` in the
+workspace, which builds config-nio first) and installed into
+`distfiles/esp32-data/boot/msdos/`; `boot_images = msdos` packs it into flash.
+On POSIX, put it at `fujinet-data/boot/autorun.img`.
+
 ## Files
 
 `msdos_bootstrap.dir` (default `flash:/boot/msdos/bootstrap`) holds

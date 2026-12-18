@@ -104,4 +104,21 @@ std::string msdos_bootstrap_inactive_reason(bool trs80LoaderOwnsLine, bool cradl
     return "the FujiBus line is a packet link, not a serial line";
 }
 
+config::BootConfig msdos_effective_boot_config(const config::BootConfig& boot, bool msdosMode,
+                                               fs::StorageManager& storage)
+{
+    if (!msdosMode || boot.mode != config::BootMode::Config || boot.configUri != config::BootConfig{}.configUri) {
+        return boot;
+    }
+    // A disk someone put at the generic path (the POSIX host folder, an SD card) still wins.
+    auto [fs, path] = storage.resolveUri(boot.configUri);
+    if (fs && !path.empty() && fs->exists(path)) {
+        return boot;
+    }
+    config::BootConfig out = boot;
+    out.configUri = kMsdosBootDiskUri;
+    FN_LOGI(TAG, "MS-DOS mode: boot disk %s (boot.config_uri is the default and names no file)", kMsdosBootDiskUri);
+    return out;
+}
+
 } // namespace fujinet::io

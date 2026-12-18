@@ -38,4 +38,14 @@ std::unique_ptr<MsdosBootstrapSender> make_msdos_bootstrap_sender(Channel& inner
 // the mains decide: the TRS-80 loader or the Palm cradle has the line, or the line is a packet link.
 std::string msdos_bootstrap_inactive_reason(bool trs80LoaderOwnsLine, bool cradleOwnsLine, bool running);
 
+// The MS-DOS utility disk (FHOST, FMOUNT, ... and CONFIG.EXE) packed into flash by boot_images = msdos.
+inline constexpr const char* kMsdosBootDiskUri = "flash:/boot/msdos/autorun.img";
+
+// The boot settings to use. In MS-DOS mode (`msdosMode`: the bootstrap has the serial line, so the TRS-80 loader is
+// off) with boot.mode config and boot.config_uri still the generic default (BootConfig{}.configUri) and no file
+// there, config_uri becomes kMsdosBootDiskUri, so FUJINET.SYS finds the utility disk on its first drive letter.
+// Otherwise `boot` as it is. A copy: boot.save never writes the MS-DOS disk into fujinet.yaml.
+config::BootConfig msdos_effective_boot_config(const config::BootConfig& boot, bool msdosMode,
+                                               fs::StorageManager& storage);
+
 } // namespace fujinet::io

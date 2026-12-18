@@ -423,14 +423,17 @@ extern "C" void fujinet_core_task(void* arg)
             core.deviceManager().getDevice(diskDeviceId));
         if (diskDev) {
             constexpr std::size_t activeBootDiskUnit = 0;
-            if (config.boot.mode == fujinet::config::BootMode::Config) {
-                diskDev->configure_boot_mount(config.boot.configUri, config.boot.readOnly);
+            // In MS-DOS mode a PC gets the utility disk unless boot.config_uri names another.
+            const auto boot = fujinet::io::msdos_effective_boot_config(config.boot, msdosBoot != nullptr,
+                                                                      core.storageManager());
+            if (boot.mode == fujinet::config::BootMode::Config) {
+                diskDev->configure_boot_mount(boot.configUri, boot.readOnly);
             }
             diskDev->restore_runtime_mounts();
             std::size_t bootApplied = fujinet::apply_boot_mount(
                     diskDev->disk_service(),
                     core.storageManager(),
-                    config.boot,
+                    boot,
                     activeBootDiskUnit);
             if (bootApplied) {
             }

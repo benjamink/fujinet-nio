@@ -381,6 +381,49 @@ TEST_CASE("msdos bootstrap: files come from the configured directory, in any cas
     CHECK_FALSE(load_msdos_bootstrap_file(storage, "flash:/boot/msdos/bootstrap", "../x"));
 }
 
+TEST_CASE("msdos mode: the PC gets the utility disk from flash unless the boot settings name another")
+{
+    auto flash = std::make_unique<tests::MemoryFileSystem>("flash", fs::FileSystemKind::LocalFlash);
+    flash->createDirectory("/boot");
+    flash->createDirectory("/boot/msdos");
+    flash->create_file("/boot/msdos/autorun.img", bytes("img"));
+    auto* flashFs = flash.get();
+    fs::StorageManager storage;
+    REQUIRE(storage.registerFileSystem(std::move(flash)));
+
+    const config::BootConfig generic{};
+    REQUIRE(generic.mode == config::BootMode::Config);
+
+    SUBCASE("MS-DOS mode, generic default, nothing there: the MS-DOS disk")
+    {
+        const auto eff = msdos_effective_boot_config(generic, true, storage);
+        CHECK(eff.configUri == std::string(kMsdosBootDiskUri));
+        CHECK(eff.mode == config::BootMode::Config);
+        CHECK(eff.readOnly == generic.readOnly);
+    }
+    SUBCASE("not MS-DOS mode (TRS-80 loader, cradle, packet link): unchanged")
+    {
+        CHECK(msdos_effective_boot_config(generic, false, storage).configUri == generic.configUri);
+    }
+    SUBCASE("a config_uri in fujinet.yaml wins")
+    {
+        config::BootConfig b = generic;
+        b.configUri = "flash:/boot/trs80/boot.xfd";
+        CHECK(msdos_effective_boot_config(b, true, storage).configUri == "flash:/boot/trs80/boot.xfd");
+    }
+    SUBCASE("boot.mode normal mounts nothing, and stays so")
+    {
+        config::BootConfig b = generic;
+        b.mode = config::BootMode::Normal;
+        CHECK(msdos_effective_boot_config(b, true, storage).configUri == generic.configUri);
+    }
+    SUBCASE("a disk at the generic default path wins")
+    {
+        flashFs->create_file("/boot/autorun.img", bytes("mine"));
+        CHECK(msdos_effective_boot_config(generic, true, storage).configUri == generic.configUri);
+    }
+}
+
 TEST_CASE("msdos bootstrap config: defaults and yaml round trip")
 {
     config::FujiConfig cfg;

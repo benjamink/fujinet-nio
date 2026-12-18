@@ -375,6 +375,15 @@ int main()
         msdosBoot = fujinet::io::make_msdos_bootstrap_sender(
             *channel, config.msdosBootstrap, core.storageManager(), [] { return std::chrono::steady_clock::now(); });
     }
+    // The boot mount above was set up before MS-DOS mode was known: in it a PC gets the utility disk
+    // unless boot.config_uri names another.
+    if (msdosBoot && diskDev) {
+        const auto boot = fujinet::io::msdos_effective_boot_config(config.boot, true, core.storageManager());
+        if (boot.configUri != config.boot.configUri) {
+            diskDev->configure_boot_mount(boot.configUri, boot.readOnly);
+            fujinet::apply_boot_mount(diskDev->disk_service(), core.storageManager(), boot, 0);
+        }
+    }
     msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(
         msdosBoot.get(), fujiConcrete,
         fujinet::io::msdos_bootstrap_inactive_reason(trs80Loader != nullptr, cradleOwnsLine, msdosBoot != nullptr));
