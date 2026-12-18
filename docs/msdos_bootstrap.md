@@ -5,10 +5,10 @@ FujiNet can put files onto an MS-DOS PC that has nothing but `COMMAND.COM`
 RS-232 line it normally speaks FujiBus on. That is how `FUJINET.SYS` gets onto
 a bare PC the first time.
 
-It is the host side of the serial bootstrap in
-[fujinet-msdos-rs232-bootstrap](https://github.com/benjamink/fujinet-msdos-rs232-bootstrap),
-built into the firmware: FujiNet replaces the Linux machine running
-`sendkermit.py`.
+It is the host side of the serial bootstrap whose DOS side lives in
+fujinet-nio-driver's `msdos/bootstrap/` (`stage2.asm`, the generator
+`sendkermit.py` and its emulator test), built into the firmware: FujiNet
+replaces the Linux machine running `sendkermit.py`.
 
 ## On the PC
 
@@ -59,7 +59,11 @@ On POSIX, put it at `fujinet-data/boot/autorun.img`.
 `msdos_bootstrap.dir` (default `flash:/boot/msdos/bootstrap`) holds
 `MKLOAD.BAT` and the files `LOAD` may fetch. File names are bare DOS names
 (no path; the name as given, upper case or lower case on the FujiNet side).
-Generate `MKLOAD.BAT` with the bootstrap repo:
+`scripts/build.sh msdos-bootstrap-files` in the workspace (also run by
+`msdos-boot-disk`) builds `FUJINET.SYS` and `MKLOAD.BAT` and puts them in
+`distfiles/esp32-data/boot/msdos/bootstrap/`, which `boot_images = msdos`
+packs into flash. `MKLOAD.BAT` comes from fujinet-nio-driver's
+`make -C msdos bootstrap`, that is:
 
 ```sh
 python3 sendkermit.py --com 1 --baud 9600 --write-bat MKLOAD.BAT
