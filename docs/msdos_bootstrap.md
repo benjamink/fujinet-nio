@@ -29,7 +29,10 @@ A loader that names its file (`?NAME\r` before its first `N`) gets that file
 from `msdos_bootstrap.dir`, whatever the queue holds, or an `X` when there is
 none. `msdos.bootstrap` or `msdos.load` with no files serves only such
 requests, until nothing has asked for `idle_seconds`. The `LOAD.COM` built by
-the current `MKLOAD.BAT` does not name its file yet.
+the current `MKLOAD.BAT` does not name its file yet: it gets the next file in
+the queue and saves it under the name typed after `LOAD` (`KERMIT.EXE` with
+none). So type the same name the queue holds next, `LOAD FUJINET.SYS` for
+`msdos.bootstrap FUJINET.SYS`.
 
 ## The utility disk
 
