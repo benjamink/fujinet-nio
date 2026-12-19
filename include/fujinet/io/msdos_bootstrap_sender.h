@@ -3,8 +3,9 @@
 // Bootstraps an MS-DOS PC that has nothing but COMMAND.COM over the FujiBus
 // serial line (docs/msdos_bootstrap.md).
 //
-// On request (msdos.bootstrap on the console) it takes the line from FujiBus
-// and plays the host side of the serial bootstrap:
+// On request (msdos.bootstrap on the console) it asks for the line, takes it
+// from FujiBus at the transport's next idle point, and plays the host side of
+// the serial bootstrap:
 //
 // 1. At the batch rate (DOS's COM1 default, 2400 8N1) it sends blank lines
 //    for a while, then the plain-text MKLOAD.BAT and a Ctrl-Z. The PC
@@ -25,13 +26,17 @@
 //
 // It wraps the FujiBus channel, as Trs80LoaderSender does. While it holds the
 // line FujiBus reads nothing and its writes are dropped. It is also the
-// transport's IBusLineCoordinator, so the partial frame the transport may hold
-// when the line is taken or given back is dropped.
+// transport's IBusLineCoordinator (docs/architecture.md, "Sharing the line"):
+// it takes the line only in line_idle(), when every request the transport
+// delivered has been answered and the framer holds nothing, or holds a partial
+// frame that has had no new bytes for partialExpiry. So the hand-over never
+// cuts into a request or a response. When the line is given back, the partial
+// frame the transport may hold is dropped.
 //
 // poll() drives it from the main loop and never blocks for long: one batch
 // character per call at most, so the pacing holds however late a call runs.
-// start(), cancel() and status() may be called from another task (the
-// console).
+// start(), cancel() and status() come from the console, which both mains run
+// on the core task; the mutex keeps them safe should that change.
 
 #include "fujinet/io/core/channel.h"
 #include "fujinet/io/transport/bus_line_coordinator.h"
@@ -60,6 +65,7 @@ struct MsdosBootstrapOptions {
     std::chrono::milliseconds idleTimeout{600000};  // nothing asks for a file this long: give the line back
     std::chrono::milliseconds ackTimeout{10000};    // no answer to a block this long: send it again
     std::chrono::milliseconds settle{50};           // after a rate change, before anything is sent
+    std::chrono::milliseconds partialExpiry{500};   // a partial frame idle this long has stalled
     std::size_t blockSize{1024};                    // LOAD.COM takes up to 4096
     unsigned maxResends{10};                        // in a row, before the file is given up
 };
@@ -75,6 +81,7 @@ public:
 
     enum class State {
         Idle,       // FujiBus has the line
+        Claiming,   // FujiBus has the line until the transport's idle point
         Preamble,   // batch rate: blank lines while the user types COPY
         Batch,      // batch rate: MKLOAD.BAT, then Ctrl-Z
         WaitLoader, // load rate: waiting for LOAD.COM to ask
@@ -99,12 +106,13 @@ public:
     // nothing (a pty or TCP serial bridge), and then no rate is changed.
     MsdosBootstrapSender(Channel& inner, BaudControl* baud, MsdosBootstrapOptions opts, FileLoader load, Clock now);
 
-    // Takes the line and starts. With `batch` (MKLOAD.BAT's bytes) it is sent
-    // first; without, LOAD.COM is already on the PC. `files` are served in
-    // order to loaders that do not name a file. False, with `error`, when a
-    // bootstrap is already running.
+    // Asks for the line; the bootstrap starts when the transport's next idle
+    // point gives it (line_idle()). With `batch` (MKLOAD.BAT's bytes) it is
+    // sent first; without, LOAD.COM is already on the PC. `files` are served
+    // in order to loaders that do not name a file. False, with `error`, when a
+    // bootstrap is already running or waiting for the line.
     bool start(std::vector<std::uint8_t> batch, std::vector<std::string> files, std::string& error);
-    // Gives the line back to FujiBus at once.
+    // Gives the line back to FujiBus at once, or stops waiting for it.
     void cancel();
     Status status() const;
     void set_options(const MsdosBootstrapOptions& opts);
@@ -124,7 +132,7 @@ public:
     bool wait_for_readable(std::chrono::milliseconds timeout) override;
 
     // IBusLineCoordinator
-    void bytes_received(std::size_t) override {}
+    void bytes_received(std::size_t count) override;
     void frame_received(bool) override {}
     bool line_idle(bool partial) override;
 
@@ -133,7 +141,8 @@ public:
 private:
     using TP = std::chrono::steady_clock::time_point;
 
-    bool held() const { return _state != State::Idle; }
+    bool held() const { return _state > State::Claiming; }
+    void take(TP now);
     void set_rate(std::uint32_t baud, TP now);
     void enter_wait_loader(TP now);
     void finish(const std::string& why);
@@ -154,6 +163,8 @@ private:
     State _state{State::Idle};
     std::uint32_t _busBaud{0};
     bool _dropPartial{false};
+    bool _stalling{false}; // Claiming: the framer holds a partial frame...
+    TP _stallSince{};      // ...with no new bytes since this
     TP _nextAt{};      // the next preamble line or batch character, or the end of a settle
     TP _phaseEnd{};    // end of the preamble
     TP _waitSince{};   // WaitLoader: since when; Sending: when the block went

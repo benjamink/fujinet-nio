@@ -75,9 +75,15 @@ example).
 
 ## The line
 
-- `msdos.bootstrap` takes the line from FujiBus at once. A FujiBus request
-  partly received is dropped, and FujiBus writes are dropped while the
-  bootstrap holds the line (`fujibus_writes_dropped` in `msdos.status`).
+- `msdos.bootstrap` asks for the line, and FujiBus keeps it until the
+  transport's next idle point (`state: claiming` in `msdos.status`): every
+  request it has delivered has been answered and its framer holds nothing.
+  That is at once on a quiet line. A frame still arriving is waited for; one
+  that gets no new bytes for 500 ms has stalled, and is dropped as the
+  bootstrap takes the line. So the hand-over never cuts into a FujiBus request
+  or response ([architecture](architecture.md), "Sharing the line").
+- FujiBus writes are dropped while the bootstrap holds the line
+  (`fujibus_writes_dropped` in `msdos.status`).
 - Where the line can change rate (the ESP32 UART, a POSIX serial port) the
   bootstrap sets `batch_baud`, then `load_baud`, and puts the bus rate back
   afterwards. On a pty or TCP serial bridge the rate means nothing and is left

@@ -28,6 +28,7 @@ const char* MsdosBootstrapSender::state_name(State s)
 {
     switch (s) {
     case State::Idle: return "idle";
+    case State::Claiming: return "claiming";
     case State::Preamble: return "preamble";
     case State::Batch: return "batch";
     case State::WaitLoader: return "wait-loader";
@@ -73,7 +74,7 @@ std::optional<std::vector<std::uint8_t>> MsdosBootstrapSender::read_file(const s
 bool MsdosBootstrapSender::start(std::vector<std::uint8_t> batch, std::vector<std::string> files, std::string& error)
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    if (held()) {
+    if (_state != State::Idle) {
         error = "a bootstrap is already running (msdos.cancel stops it)";
         return false;
     }
@@ -93,9 +94,17 @@ bool MsdosBootstrapSender::start(std::vector<std::uint8_t> batch, std::vector<st
     _file.clear();
     _data.clear();
 
+    // FujiBus keeps the line until the transport's next idle point (line_idle()).
+    _state = State::Claiming;
+    _stalling = false;
+    _stallSince = now;
+    _stats.lastEvent = "waiting for FujiBus to finish the request in hand";
+    return true;
+}
+
+void MsdosBootstrapSender::take(TP now)
+{
     _busBaud = _baud ? _baud->baud_rate() : 0;
-    // FujiBus may hold part of a request; it can never be finished now.
-    _dropPartial = true;
     if (!_batch.empty()) {
         set_rate(_opts.batchBaud, now);
         _state = State::Preamble;
@@ -107,13 +116,18 @@ bool MsdosBootstrapSender::start(std::vector<std::uint8_t> batch, std::vector<st
         _stats.lastEvent = "waiting for LOAD on the PC";
     }
     discard_input();
-    return true;
 }
 
 void MsdosBootstrapSender::cancel()
 {
     std::lock_guard<std::mutex> lock(_mutex);
-    if (held()) {
+    if (_state == State::Claiming) {
+        // The line was never taken: nothing to re-rate and no frame to drop.
+        _state = State::Idle;
+        _queue.clear();
+        _batch.clear();
+        _stats.lastEvent = "cancelled";
+    } else if (held()) {
         finish("cancelled");
     }
 }
@@ -177,6 +191,7 @@ void MsdosBootstrapSender::poll()
     const TP now = _clock();
     switch (_state) {
     case State::Idle:
+    case State::Claiming:
         return;
 
     case State::Preamble:
@@ -444,9 +459,33 @@ bool MsdosBootstrapSender::wait_for_readable(std::chrono::milliseconds timeout)
     return _inner.wait_for_readable(timeout);
 }
 
+void MsdosBootstrapSender::bytes_received(std::size_t count)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    if (_state == State::Claiming && count > 0) {
+        _stalling = false; // the frame in the framer is still arriving
+    }
+}
+
 bool MsdosBootstrapSender::line_idle(bool partial)
 {
     std::lock_guard<std::mutex> lock(_mutex);
+    if (_state == State::Claiming) {
+        const TP now = _clock();
+        if (partial) {
+            // Its stall clock starts at the first idle point that finds it with no new bytes.
+            if (!_stalling) {
+                _stalling = true;
+                _stallSince = now;
+                return false;
+            }
+            if (now - _stallSince < _opts.partialExpiry) {
+                return false;
+            }
+        }
+        take(now);
+        return partial; // a stalled partial frame can never be finished now
+    }
     if (_dropPartial && !held()) {
         _dropPartial = false;
         return partial;

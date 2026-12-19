@@ -493,6 +493,11 @@ at most. The others:
   hides the line from FujiBus only while the 4P's ROM is answering. A valid
   frame (`frame_received(true)`) hands the line straight back. The cradle wins
   the slot when both are configured.
+- The MS-DOS serial bootstrap ([`msdos_bootstrap.md`](msdos_bootstrap.md)) is
+  started from the console and takes the line as the cradle does: only in
+  `line_idle()`, when the framer holds nothing or a partial frame has stalled.
+  It is installed only when neither the cradle nor the TRS-80 loader has the
+  slot.
 
 ---
 

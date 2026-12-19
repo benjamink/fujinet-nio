@@ -63,4 +63,11 @@ so (tag `trs80loader`). A change takes effect at the next start.
 The transport has one coordinator slot. When the Palm cradle
 ([hotsync.md](hotsync.md), "Cradle") also wants the line, the cradle wins and
 the loader is not installed: the log says `trs80_loader ignored: the HotSync
-cradle owns the FujiBus line`.
+cradle owns the FujiBus line`. While the loader is installed, the MS-DOS serial
+bootstrap ([msdos_bootstrap.md](msdos_bootstrap.md)) is not, and
+`msdos.status` says why.
+
+## Console
+
+`trs80.get`, `trs80.set <field> <value>`, `trs80.save` and `trs80.status`
+([diagnostics](diagnostics.md)).

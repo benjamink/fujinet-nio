@@ -142,10 +142,12 @@ cradle) and the line is a byte stream; elsewhere `sender` is null,
 `msdos.status` says `enabled: no` with the `reason`, and `msdos.bootstrap`,
 `msdos.load` and `msdos.cancel` answer not-ready with it.
 
-- `msdos.bootstrap [file ...]` — take the line, send `MKLOAD.BAT` to the PC's
+- `msdos.bootstrap [file ...]` — take the line at the transport's next idle
+  point (`state: claiming` until then), send `MKLOAD.BAT` to the PC's
   `COPY COM1`, then serve the files to `LOAD.COM`, in order
 - `msdos.load [file ...]` — the same without the batch file
-- `msdos.status` — `enabled: yes` or `enabled: no` and a `reason`; then `state`, batch and file progress, `queue`, `files_sent`,
+- `msdos.status` — `enabled: yes` or `enabled: no` and a `reason`; then `state` (`idle`, `claiming`, `preamble`,
+  `batch`, `wait-loader`, `sending`), batch and file progress, `queue`, `files_sent`,
   `resends`, `fujibus_writes_dropped` and the `last` event
 - `msdos.cancel` — give the line back to FujiBus
 - `msdos.get` / `msdos.set <field> <value>` / `msdos.save` — `dir`, `batch`,

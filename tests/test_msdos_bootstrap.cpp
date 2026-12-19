@@ -150,10 +150,13 @@ struct Rig {
         }
     }
 
+    // Starts, and lets the transport reach an idle point with nothing in its
+    // framer, where the sender takes the line.
     void start(std::string batch, std::vector<std::string> queue)
     {
         std::string error;
         REQUIRE(sender.start(bytes(batch), std::move(queue), error));
+        CHECK_FALSE(sender.line_idle(false));
     }
 };
 
@@ -170,6 +173,60 @@ TEST_CASE("msdos bootstrap: idle, it is the FujiBus line")
     r.sender.write(out, 2);
     CHECK(r.line.tx.size() == 2);
     CHECK_FALSE(r.sender.line_idle(true));
+}
+
+TEST_CASE("msdos bootstrap: the line is taken at the transport's idle point, never inside a frame")
+{
+    Rig r;
+    std::string error;
+    REQUIRE(r.sender.start(bytes("ECHO\r\n"), {"A.COM"}, error));
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Claiming);
+    CHECK(r.line.baud == 115200);
+    r.run(100ms);
+    CHECK(r.line.tx.empty());
+
+    // Until then FujiBus still has the line: the request in hand is read and answered.
+    r.line.push("ab");
+    CHECK(r.sender.available());
+    std::uint8_t buf[8];
+    CHECK(r.sender.read(buf, sizeof buf) == 2);
+    const std::uint8_t out[] = {0xC0};
+    r.sender.write(out, 1);
+    CHECK(r.line.tx.size() == 1);
+    CHECK(r.sender.status().droppedWrites == 0);
+
+    // A frame still arriving is left alone while bytes keep coming...
+    CHECK_FALSE(r.sender.line_idle(true));
+    r.clock.now += 300ms;
+    r.sender.bytes_received(1);
+    CHECK_FALSE(r.sender.line_idle(true));
+    r.clock.now += 300ms;
+    CHECK_FALSE(r.sender.line_idle(true));
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Claiming);
+    CHECK(r.line.baud == 115200);
+
+    // ...until it has stalled: then the line is taken and the stale bytes dropped.
+    r.clock.now += 300ms;
+    CHECK(r.sender.line_idle(true));
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Preamble);
+    CHECK(r.line.baud == 2400);
+}
+
+TEST_CASE("msdos bootstrap: an empty framer gives up the line at once, and a cancel before then takes nothing")
+{
+    Rig r;
+    std::string error;
+    REQUIRE(r.sender.start(bytes("ECHO\r\n"), {}, error));
+    CHECK_FALSE(r.sender.start(bytes("ECHO\r\n"), {}, error)); // one at a time, claiming included
+    r.sender.cancel();
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
+    CHECK(r.line.baud == 115200);
+    CHECK_FALSE(r.sender.line_idle(true)); // nothing was taken, so nothing to drop
+
+    REQUIRE(r.sender.start(bytes("ECHO\r\n"), {}, error));
+    CHECK_FALSE(r.sender.line_idle(false));
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Preamble);
+    CHECK(r.line.baud == 2400);
 }
 
 TEST_CASE("msdos bootstrap: blank lines, then the paced batch file and Ctrl-Z at the batch rate")
@@ -347,6 +404,7 @@ TEST_CASE("msdos bootstrap: a line whose rate is fixed is never re-rated")
     MsdosBootstrapSender sender(line, nullptr, Rig::make_opts(), {}, [&clock] { return clock.now; });
     std::string error;
     REQUIRE(sender.start(bytes("A"), {}, error));
+    CHECK_FALSE(sender.line_idle(false));
     sender.cancel();
     CHECK(line.rates.empty());
 }
@@ -513,6 +571,9 @@ TEST_CASE("msdos diagnostics: settings, start, status and cancel")
     CHECK(res.text.find("FUJINET.SYS") != std::string::npos);
     CHECK(run_cmd(*provider, {"msdos.load"}).status == diag::DiagStatus::Busy);
 
+    res = run_cmd(*provider, {"msdos.status"});
+    CHECK(res.text.rfind("enabled: yes\r\nstate: claiming\r\n", 0) == 0);
+    CHECK_FALSE(r.sender.line_idle(false)); // the transport's next idle point
     res = run_cmd(*provider, {"msdos.status"});
     CHECK(res.text.rfind("enabled: yes\r\nstate: preamble\r\n", 0) == 0);
     CHECK(res.text.find("queue: FUJINET.SYS\r\n") != std::string::npos);
