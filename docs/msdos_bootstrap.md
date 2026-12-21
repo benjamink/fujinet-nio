@@ -16,7 +16,7 @@ replaces the Linux machine running `sendfile.py`.
 |---|---|---|
 | 1 | (nothing yet) | `msdos.bootstrap FUJINET.SYS` on the FujiNet console |
 | 2 | `COPY COM1 MKLOAD.BAT` (within `preamble_seconds`) | sends blank lines, then `MKLOAD.BAT` and Ctrl-Z, at 2400 baud |
-| 3 | `MKLOAD` (builds `LOAD.COM`, 1554 bytes) | waits at 9600 baud |
+| 3 | `MKLOAD` (builds `LOAD.COM`, 1584 bytes) | waits at 9600 baud |
 | 4 | `LOAD FUJINET.SYS` | sends the file in checksummed 1 KB blocks |
 | 5 | `ECHO DEVICE=FUJINET.SYS FUJI_PORT=1 FUJI_BPS=115200>>CONFIG.SYS`, then reboot | gives the line back to FujiBus at the bus rate |
 
@@ -30,9 +30,9 @@ from `msdos_bootstrap.dir`, whatever the queue holds, or an `X` when there is
 none. `msdos.bootstrap` or `msdos.load` with no files serves only such
 requests, until nothing has asked for `idle_seconds`. The `LOAD.COM` built by
 the current `MKLOAD.BAT` does not name its file yet: it gets the next file in
-the queue and saves it under the name typed after `LOAD` (`KERMIT.EXE` with
-none). So type the same name the queue holds next, `LOAD FUJINET.SYS` for
-`msdos.bootstrap FUJINET.SYS`.
+the queue and saves it under the name typed after `LOAD` (a bare `LOAD` prints
+its usage and receives nothing). So type the same name the queue holds next,
+`LOAD FUJINET.SYS` for `msdos.bootstrap FUJINET.SYS`.
 
 ## The utility disk
 
