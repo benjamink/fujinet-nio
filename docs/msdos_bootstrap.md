@@ -7,8 +7,8 @@ a bare PC the first time.
 
 It is the host side of the serial bootstrap whose DOS side lives in
 fujinet-nio-driver's `msdos/bootstrap/` (`stage2.asm`, the generator
-`sendkermit.py` and its emulator test), built into the firmware: FujiNet
-replaces the Linux machine running `sendkermit.py`.
+`sendfile.py` and its emulator test), built into the firmware: FujiNet
+replaces the Linux machine running `sendfile.py`.
 
 ## On the PC
 
@@ -69,7 +69,7 @@ packs into flash. `MKLOAD.BAT` comes from fujinet-nio-driver's
 `make -C msdos bootstrap`, that is:
 
 ```sh
-python3 sendkermit.py --com 1 --baud 9600 --write-bat MKLOAD.BAT
+python3 sendfile.py --com 1 --baud 9600 --write-bat MKLOAD.BAT
 ```
 
 Its COM port and `--baud` are baked into `LOAD.COM`: `load_baud` must be the
