@@ -507,8 +507,10 @@ extern "C" void fujinet_core_task(void* arg)
             if (msdosBoot) {
                 // `config` is a copy; msdos.set changes the FujiDevice's.
                 const auto& settings = services.fuji ? services.fuji->config().msdosBootstrap : config.msdosBootstrap;
-                FN_LOGI(TAG, "MS-DOS bootstrap %s",
-                        fujinet::io::toggle_msdos_bootstrap(*msdosBoot, settings.batch).c_str());
+                // Not inside FN_LOGI: without FN_DEBUG its arguments are never evaluated.
+                [[maybe_unused]] const std::string result =
+                    fujinet::io::toggle_msdos_bootstrap(*msdosBoot, settings.batch);
+                FN_LOGI(TAG, "MS-DOS bootstrap %s", result.c_str());
             } else {
                 FN_LOGW(TAG, "MS-DOS bootstrap is disabled: msdos.status on the console says why");
             }

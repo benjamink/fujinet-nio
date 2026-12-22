@@ -33,9 +33,10 @@ blink. It is easiest to type the command first, hold the button, and press
 Enter when the LED blinks.
 
 Hold button A again to stop the bootstrap, for example to start over after
-missing the `COPY`. If the LED does not blink, the bootstrap did not start: the
-log says why (`FUJINET.SYS` or `MKLOAD.BAT` not in flash, or the TRS-80 loader
-or Palm cradle has the line, which `msdos.status` shows too).
+missing the `COPY`. If the LED does not blink, the bootstrap did not start:
+`FUJINET.SYS` or `MKLOAD.BAT` is not in flash, or the TRS-80 loader or Palm
+cradle has the line. `msdos.bootstrap FUJINET.SYS` on the console says which;
+so does the log of an `FN_DEBUG` build.
 
 Press the button only while the FujiNet is running. Button A is GPIO 0: held
 during power-up or reset, it puts the ESP32 into its flash download mode.
