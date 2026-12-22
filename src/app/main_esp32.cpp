@@ -663,9 +663,9 @@ extern "C" void app_main(void)
     xTaskCreatePinnedToCore(
         &fujinet_core_task,
         "fujinet_core",
-        // 4176, // would like this to be 4096, but yaml-cpp saving blows up. Might need to think about its long term usage!
-        // 4176 was as low as I could go without it blowing up, but that wouldn't give us much room for anything else, so simply doubling to 8k for now
-        8192,
+        // yaml-cpp and the file systems need most of this: with 8192 an FN-RS232 came within 20 bytes of the end just
+        // starting up. core.mem on the console shows the least free so far (task_stack_min_free).
+        12288,
         nullptr,
         5,
         nullptr,
