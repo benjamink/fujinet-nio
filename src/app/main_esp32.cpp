@@ -28,6 +28,7 @@ extern "C" {
 #include "fujinet/platform/esp32/fs_factory.h"
 #include "fujinet/platform/esp32/led_manager.h"
 #include "fujinet/platform/esp32/fs_init.h"
+#include "fujinet/platform/esp32/pinmap.h"
 #include "fujinet/platform/esp32/sntp_service.h"
 #include "fujinet/platform/esp32/wifi_link.h"
 #if defined(FN_BUILD_ATARI_FUJIBUS_SIO)
@@ -71,6 +72,8 @@ struct Esp32Services {
 
     // Button manager for physical buttons (reset, etc.)
     std::unique_ptr<fujinet::platform::esp32::ButtonManager> buttons;
+    // Button A was held down: set by the button task, taken by the core task.
+    std::atomic<bool> button_a_held{false};
 
     // LED manager for status LEDs
     std::unique_ptr<fujinet::platform::esp32::LedManager> leds;
@@ -149,12 +152,15 @@ struct Esp32Services {
 
         // Initialize button manager with reset callback
         buttons = std::make_unique<fujinet::platform::esp32::ButtonManager>();
-        buttons->setCallback([](fujinet::platform::esp32::ButtonId id,
-                                fujinet::platform::esp32::ButtonEvent event) {
+        buttons->setCallback([this](fujinet::platform::esp32::ButtonId id,
+                                    fujinet::platform::esp32::ButtonEvent event) {
             using namespace fujinet::platform::esp32;
             if (id == ButtonId::C && event == ButtonEvent::ShortPress) {
                 FN_LOGI(TAG, "Button C: SHORT PRESS - Rebooting");
                 esp_restart();
+            }
+            if (id == ButtonId::A && event == ButtonEvent::LongPress) {
+                button_a_held.store(true, std::memory_order_relaxed);
             }
             // Log other button events for debugging
             const char* buttonName = (id == ButtonId::A) ? "A" :
@@ -383,6 +389,10 @@ extern "C" void fujinet_core_task(void* arg)
                                                          msdosBoot != nullptr));
         diagRegistry.add_provider(*msdosBootDiag);
     }
+    // Holding button A starts and stops the bootstrap on the FN-RS232 boards: the ones that drive DSR, which a PC
+    // must see before it receives anything. Other boards with a button A have no PC on the line.
+    const bool buttonBootstraps = profile.primaryChannel == fujinet::build::ChannelKind::UartGpio &&
+                                  fujinet::platform::esp32::pinmap().rs232.dsr >= 0;
 
     if (channel) {
         fujinet::io::Channel& busChannel = trs80Loader ? static_cast<fujinet::io::Channel&>(*trs80Loader)
@@ -493,7 +503,20 @@ extern "C" void fujinet_core_task(void* arg)
         if (atariSioIngress) atariSioIngress->poll();
 #endif
         if (trs80Loader) trs80Loader->poll();
-        if (msdosBoot) msdosBoot->poll();
+        if (buttonBootstraps && services.button_a_held.exchange(false, std::memory_order_relaxed)) {
+            if (msdosBoot) {
+                // `config` is a copy; msdos.set changes the FujiDevice's.
+                const auto& settings = services.fuji ? services.fuji->config().msdosBootstrap : config.msdosBootstrap;
+                FN_LOGI(TAG, "MS-DOS bootstrap %s",
+                        fujinet::io::toggle_msdos_bootstrap(*msdosBoot, settings.batch).c_str());
+            } else {
+                FN_LOGW(TAG, "MS-DOS bootstrap is disabled: msdos.status on the console says why");
+            }
+        }
+        if (msdosBoot) {
+            msdosBoot->poll();
+            services.leds->setModeBlink(msdosBoot->holds_line());
+        }
         core.tick();
 
         // start phase-1 services after a small delay

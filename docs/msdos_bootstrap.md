@@ -14,11 +14,33 @@ replaces the Linux machine running `sendfile.py`.
 
 | Step | On the PC | What FujiNet does |
 |---|---|---|
-| 1 | (nothing yet) | `msdos.bootstrap FUJINET.SYS` on the FujiNet console |
+| 1 | (nothing yet) | hold button A until the Wi-Fi LED blinks, or `msdos.bootstrap FUJINET.SYS` on the FujiNet console |
 | 2 | `COPY COM1 MKLOAD.BAT` (within `preamble_seconds`) | sends blank lines, then `MKLOAD.BAT` and Ctrl-Z, at 2400 baud |
 | 3 | `MKLOAD` (builds `LOAD.COM`, 1584 bytes) | waits at 9600 baud |
 | 4 | `LOAD FUJINET.SYS` | sends the file in checksummed 1 KB blocks |
 | 5 | `ECHO DEVICE=FUJINET.SYS FUJI_PORT=1 FUJI_BPS=115200>>CONFIG.SYS`, then reboot | gives the line back to FujiBus at the bus rate |
+
+### Button A
+
+On the FN-RS232 boards no console is needed. Hold button A for about a second:
+it does what `msdos.bootstrap FUJINET.SYS` does. The Wi-Fi LED, otherwise
+steady, blinks (half a second on, half a second off) for as long as the PC has
+the line, however the bootstrap was started, and is steady again once FujiBus
+has it back.
+
+The time to type `COPY COM1 MKLOAD.BAT` runs from the moment the LED starts to
+blink. It is easiest to type the command first, hold the button, and press
+Enter when the LED blinks.
+
+Hold button A again to stop the bootstrap, for example to start over after
+missing the `COPY`. If the LED does not blink, the bootstrap did not start: the
+log says why (`FUJINET.SYS` or `MKLOAD.BAT` not in flash, or the TRS-80 loader
+or Palm cradle has the line, which `msdos.status` shows too).
+
+Press the button only while the FujiNet is running. Button A is GPIO 0: held
+during power-up or reset, it puts the ESP32 into its flash download mode.
+
+### Files and order
 
 Each `LOAD` takes the next file named on `msdos.bootstrap`, in order. Once
 every one has gone, FujiBus has the line again. `LOAD.COM` stays on the PC;

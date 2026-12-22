@@ -14,6 +14,7 @@ static constexpr const char* TAG = "led";
 
 // Blink duration in milliseconds
 static constexpr int BLINK_TIME_MS = 100;
+static constexpr std::uint64_t MODE_BLINK_HALF_PERIOD_US = 500000;
 static std::atomic<std::uint32_t> network_events{0};
 
 void note_network_activity() noexcept
@@ -33,8 +34,20 @@ void LedManager::activity_tick(void* arg)
     if (self->isOn(LedId::Bus) != on) self->set(LedId::Bus, on);
 }
 
+void LedManager::blink_tick(void* arg)
+{
+    auto* self = static_cast<LedManager*>(arg);
+    const bool current = self->isOn(LedId::Wifi);
+    const bool on = self->_slow_blink.tick(self->_mode_blink.load(std::memory_order_relaxed), current);
+    if (current != on) self->set(LedId::Wifi, on);
+}
+
 LedManager::~LedManager()
 {
+    if (_blink_timer) {
+        esp_timer_stop(static_cast<esp_timer_handle_t>(_blink_timer));
+        esp_timer_delete(static_cast<esp_timer_handle_t>(_blink_timer));
+    }
     if (_activity_timer) {
         esp_timer_stop(static_cast<esp_timer_handle_t>(_activity_timer));
         esp_timer_delete(static_cast<esp_timer_handle_t>(_activity_timer));
@@ -95,6 +108,21 @@ void LedManager::setup()
             }
         }
         if (!_activity_timer) FN_LOGW(TAG, "Could not start activity LED timer");
+    }
+    if (_pin[static_cast<int>(LedId::Wifi)] >= 0) {
+        esp_timer_create_args_t args{};
+        args.callback = &LedManager::blink_tick;
+        args.arg = this;
+        args.name = "mode_led";
+        esp_timer_handle_t timer = nullptr;
+        if (esp_timer_create(&args, &timer) == ESP_OK) {
+            _blink_timer = timer;
+            if (esp_timer_start_periodic(timer, MODE_BLINK_HALF_PERIOD_US) != ESP_OK) {
+                esp_timer_delete(timer);
+                _blink_timer = nullptr;
+            }
+        }
+        if (!_blink_timer) FN_LOGW(TAG, "Could not start mode LED timer");
     }
 }
 

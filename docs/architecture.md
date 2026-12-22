@@ -494,10 +494,10 @@ at most. The others:
   frame (`frame_received(true)`) hands the line straight back. The cradle wins
   the slot when both are configured.
 - The MS-DOS serial bootstrap ([`msdos_bootstrap.md`](msdos_bootstrap.md)) is
-  started from the console and takes the line as the cradle does: only in
-  `line_idle()`, when the framer holds nothing or a partial frame has stalled.
-  It is installed only when neither the cradle nor the TRS-80 loader has the
-  slot.
+  started from the console, or by holding button A on an FN-RS232, and takes
+  the line as the cradle does: only in `line_idle()`, when the framer holds
+  nothing or a partial frame has stalled. It is installed only when neither
+  the cradle nor the TRS-80 loader has the slot.
 
 ---
 
