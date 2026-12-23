@@ -31,6 +31,10 @@ std::unique_ptr<Trs80LoaderSender> make_trs80_loader_sender(Channel& inner,
                                                             std::function<void(std::chrono::microseconds)> sleep)
 {
     if (!cfg.enabled) return nullptr;
+    if (inner.packet_io() != nullptr) {
+        FN_LOGW(TAG, "trs80_loader ignored: the FujiBus line is a packet link, not a serial line");
+        return nullptr;
+    }
     auto module = load_loader_module(storage, cfg.path);
     if (!module) {
         FN_LOGE(TAG, "TRS-80 loader sender disabled: cannot read '%s'", cfg.path.c_str());
@@ -46,13 +50,14 @@ std::unique_ptr<Trs80LoaderSender> make_trs80_loader_sender(Channel& inner,
     return std::make_unique<Trs80LoaderSender>(inner, std::move(opts), std::move(now));
 }
 
-std::string trs80_loader_inactive_reason(const config::Trs80LoaderConfig& cfg, bool haveLine, bool cradleOwnsLine,
+std::string trs80_loader_inactive_reason(const config::Trs80LoaderConfig& cfg, Channel* line, bool cradleOwnsLine,
                                          bool running)
 {
     if (running) return {};
     if (!cfg.enabled) return "trs80_loader.enabled is false";
-    if (!haveLine) return "this build has no FujiBus serial line";
+    if (!line) return "this build has no FujiBus serial line";
     if (cradleOwnsLine) return "the Palm cradle (hotsync.cradle) has the serial line";
+    if (line->packet_io() != nullptr) return "the FujiBus line is a packet link, not a serial line";
     return "cannot read the load module " + cfg.path;
 }
 

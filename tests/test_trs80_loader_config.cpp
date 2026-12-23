@@ -5,6 +5,7 @@
 #include "fujinet/config/fuji_config.h"
 #include "fujinet/config/fuji_config_yaml_store_fs.h"
 #include "fujinet/fs/storage_manager.h"
+#include "fujinet/io/core/packet_link.h"
 #include "fujinet/io/trs80_loader_setup.h"
 
 #include <chrono>
@@ -106,6 +107,21 @@ TEST_CASE("trs80 loader config: disabled_config_makes_no_sender")
     config::Trs80LoaderConfig cfg;  // enabled=false by default
     cfg.path = "flash:/boot/trs80/nioboot.cmd";
     CHECK(io::make_trs80_loader_sender(line, cfg, storage, [] { return std::chrono::steady_clock::time_point{}; }) == nullptr);
+}
+
+TEST_CASE("trs80 loader config: a packet link gets no sender")
+{
+    fs::StorageManager storage;
+    auto flash = std::make_unique<tests::MemoryFileSystem>("flash", fs::FileSystemKind::LocalFlash);
+    put(*flash, "boot/trs80/nioboot.cmd", "x");
+    storage.registerFileSystem(std::move(flash));
+    io::PacketLinkChannel link(std::make_unique<QuietLine>());
+    config::Trs80LoaderConfig cfg;
+    cfg.enabled = true;
+    cfg.path = "flash:/boot/trs80/nioboot.cmd";
+    CHECK(io::make_trs80_loader_sender(link, cfg, storage, [] { return std::chrono::steady_clock::time_point{}; }) == nullptr);
+    CHECK(io::trs80_loader_inactive_reason(cfg, &link, false, false) ==
+          "the FujiBus line is a packet link, not a serial line");
 }
 
 TEST_CASE("trs80 loader config: enabled_config_builds_sender_with_configured_idle_time")
@@ -220,7 +236,7 @@ TEST_CASE("trs80 loader config: trs80.status shows whether the sender runs, and 
     CHECK(res.text.find("after restart: trs80_loader.enabled is now false\r\n") != std::string::npos);
 
     io::FujiDevice off(nullptr, nullptr);
-    const std::string why = io::trs80_loader_inactive_reason(off.config().trs80Loader, true, false, false);
+    const std::string why = io::trs80_loader_inactive_reason(off.config().trs80Loader, &line, false, false);
     CHECK(why == "trs80_loader.enabled is false");
     auto idle = diag::create_trs80_loader_diagnostic_provider(&off, nullptr, why);
     CHECK(trs80_cmd(*idle, {"trs80.status"}).text == "enabled: no\r\nreason: trs80_loader.enabled is false\r\n");
@@ -228,13 +244,14 @@ TEST_CASE("trs80 loader config: trs80.status shows whether the sender runs, and 
 
 TEST_CASE("trs80 loader config: why the sender is not running")
 {
+    QuietLine line;
     config::Trs80LoaderConfig cfg;
     cfg.enabled = true;
     cfg.path = "flash:/x.cmd";
-    CHECK(io::trs80_loader_inactive_reason(cfg, true, false, true).empty());
-    CHECK(io::trs80_loader_inactive_reason(cfg, false, false, false) == "this build has no FujiBus serial line");
-    CHECK(io::trs80_loader_inactive_reason(cfg, true, true, false).find("Palm cradle") != std::string::npos);
-    CHECK(io::trs80_loader_inactive_reason(cfg, true, false, false) == "cannot read the load module flash:/x.cmd");
+    CHECK(io::trs80_loader_inactive_reason(cfg, &line, false, true).empty());
+    CHECK(io::trs80_loader_inactive_reason(cfg, nullptr, false, false) == "this build has no FujiBus serial line");
+    CHECK(io::trs80_loader_inactive_reason(cfg, &line, true, false).find("Palm cradle") != std::string::npos);
+    CHECK(io::trs80_loader_inactive_reason(cfg, &line, false, false) == "cannot read the load module flash:/x.cmd");
     cfg.enabled = false;
-    CHECK(io::trs80_loader_inactive_reason(cfg, true, true, false) == "trs80_loader.enabled is false");
+    CHECK(io::trs80_loader_inactive_reason(cfg, &line, true, false) == "trs80_loader.enabled is false");
 }

@@ -401,7 +401,7 @@ extern "C" void fujinet_core_task(void* arg)
     if (bootDiag) diagRegistry.add_provider(*bootDiag);
     trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(
         services.fuji, trs80Loader.get(),
-        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, channel != nullptr, cradleOwnsLine,
+        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, channel.get(), cradleOwnsLine,
                                                   trs80Loader != nullptr));
     if (trs80Diag) diagRegistry.add_provider(*trs80Diag);
 

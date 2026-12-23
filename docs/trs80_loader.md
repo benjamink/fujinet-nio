@@ -67,6 +67,9 @@ cradle owns the FujiBus line`. While the loader is installed, the MS-DOS serial
 bootstrap ([msdos_bootstrap.md](msdos_bootstrap.md)) is not, and
 `msdos.status` says why.
 
+The ROM needs a plain serial line, so in a build whose FujiBus line is a packet
+link the loader is not installed either: the log and `trs80.status` say so.
+
 ## Console
 
 `trs80.get`, `trs80.set <field> <value>`, `trs80.save` and `trs80.status`

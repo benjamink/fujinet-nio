@@ -121,7 +121,8 @@ sender):
 - `trs80.status` — `enabled: yes` with the sender's `state` (`idle`,
   `probing`, `syncing`, `sending`) and its `module` (path and size), or
   `enabled: no` with a `reason` (`trs80_loader.enabled is false`, the Palm
-  cradle has the line, the load module cannot be read, no serial line). An
+  cradle has the line, the line is a packet link, the load module cannot be
+  read, no serial line). An
   `after restart:` line shows a saved `enabled` that differs from what is
   running.
 - `trs80.get` — `enabled`, `path`, `probe_interval_ms` and `idle_seconds`
