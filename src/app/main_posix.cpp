@@ -366,7 +366,8 @@ int main()
     const bool cradleOwnsLine = hotsync && hotsync->bus_line_coordinator();
     auto trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(
         fujiConcrete, trs80Loader.get(),
-        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, true, cradleOwnsLine, trs80Loader != nullptr));
+        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, channel.get(), cradleOwnsLine,
+                                                  trs80Loader != nullptr));
     if (trs80Diag) {
         diagRegistry.add_provider(*trs80Diag);
     }
