@@ -111,7 +111,7 @@ std::string toggle_msdos_bootstrap(MsdosBootstrapSender& sender, const std::stri
     if (!sender.start(std::move(*batch), {kMsdosDriverFile}, error)) {
         return "not started: " + error;
     }
-    return "started: type COPY COM1 MKLOAD.BAT on the PC";
+    return "started: type COPY COM1 BOOTSTRP.BAT on the PC";
 }
 
 std::string msdos_bootstrap_inactive_reason(bool trs80LoaderOwnsLine, bool cradleOwnsLine, bool running)

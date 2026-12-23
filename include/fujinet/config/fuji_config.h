@@ -74,12 +74,12 @@ struct Trs80LoaderConfig {
 /// Bootstraps an MS-DOS PC with only COMMAND.COM over the FujiBus serial line (see io::MsdosBootstrapSender,
 /// docs/msdos_bootstrap.md). Started from the console (msdos.bootstrap); these are its settings.
 struct MsdosBootstrapConfig {
-    std::string dir{"flash:/boot/msdos/bootstrap"}; // storage URI of MKLOAD.BAT and the files LOAD.COM may fetch
-    std::string batch{"MKLOAD.BAT"};                // the batch file in `dir`, sent to COPY COM1
+    std::string dir{"flash:/boot/msdos/bootstrap"}; // storage URI of BOOTSTRP.BAT and the files LOAD.COM may fetch
+    std::string batch{"BOOTSTRP.BAT"};              // the batch file in `dir`, sent to COPY COM1
     int         batchBaud{2400};                    // the PC's COM port rate at boot
-    int         loadBaud{9600};                     // LOAD.COM's rate: the one MKLOAD.BAT was made for
+    int         loadBaud{9600};                     // LOAD.COM's rate: the one BOOTSTRP.BAT was made for
     int         charDelayMs{5};                     // extra gap between batch characters (slow DOS COM drivers)
-    int         preambleSeconds{20};                // blank lines before the batch: time to type COPY
+    int         preambleSeconds{20};                // filler before the batch: time to type COPY
     int         idleSeconds{600};                   // give the line back after this long without a LOAD
 };
 

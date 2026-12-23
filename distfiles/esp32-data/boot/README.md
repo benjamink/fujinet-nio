@@ -78,7 +78,7 @@ and `FUJINET.SYS` shows it on the PC's first free drive letter. Build it with
 `scripts/build.sh msdos-boot-disk` in the workspace. See
 [`docs/msdos_bootstrap.md`](../../../docs/msdos_bootstrap.md), "The utility disk".
 
-MS-DOS serial bootstrap files (`MKLOAD.BAT`, `FUJINET.SYS`, ...) go in
+MS-DOS serial bootstrap files (`BOOTSTRP.BAT`, `FUJINET.SYS`, ...) go in
 `msdos/bootstrap/` here (`scripts/build.sh msdos-bootstrap-files` in the
 workspace puts them there; do not commit them), which `boot_images = msdos` packs; the firmware reads
 them from `flash:/boot/msdos/bootstrap` (`msdos_bootstrap.dir`). See

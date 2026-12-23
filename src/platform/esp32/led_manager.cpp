@@ -30,7 +30,10 @@ void note_activity() noexcept
 void LedManager::activity_tick(void* arg)
 {
     auto* self = static_cast<LedManager*>(arg);
-    const bool on = self->_activity_pulse.tick(network_events.load(std::memory_order_relaxed));
+    const bool transferring = self->_transferring.load(std::memory_order_relaxed);
+    const bool pulse = self->_activity_pulse.tick(network_events.load(std::memory_order_relaxed));
+    const bool blink = self->_transfer_blink.tick(transferring);
+    const bool on = transferring ? blink : pulse;
     if (self->isOn(LedId::Bus) != on) self->set(LedId::Bus, on);
 }
 

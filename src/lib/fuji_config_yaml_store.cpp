@@ -253,7 +253,9 @@ static void from_yaml(const YAML::Node& node, Trs80LoaderConfig& out)
 static void from_yaml(const YAML::Node& node, MsdosBootstrapConfig& out)
 {
     out.dir             = get_or<std::string>(node, "dir", out.dir);
-    out.batch           = get_or<std::string>(node, "batch", out.batch);
+    // Every save writes the default out, so a config from before the batch file was renamed still names it.
+    const auto batch = get_or<std::string>(node, "batch", out.batch);
+    if (batch != "MKLOAD.BAT") out.batch = batch;
     out.batchBaud       = get_or<int>(node, "batch_baud", out.batchBaud);
     out.loadBaud        = get_or<int>(node, "load_baud", out.loadBaud);
     out.charDelayMs     = get_or<int>(node, "char_delay_ms", out.charDelayMs);

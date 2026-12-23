@@ -11,6 +11,7 @@
 #include "fujinet/io/msdos_bootstrap_sender.h"
 #include "fujinet/io/msdos_bootstrap_setup.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -229,7 +230,34 @@ TEST_CASE("msdos bootstrap: an empty framer gives up the line at once, and a can
     CHECK(r.line.baud == 2400);
 }
 
-TEST_CASE("msdos bootstrap: blank lines, then the paced batch file and Ctrl-Z at the batch rate")
+TEST_CASE("msdos bootstrap: filler lines are labels, and DOS's idle NULs can only land inside them")
+{
+    Rig r;
+    r.opts.preamble = 60s;
+    r.sender.set_options(r.opts);
+    r.start("ECHO HI\r\n", {"A.COM"});
+    while (r.sender.status().state == MsdosBootstrapSender::State::Preamble) r.run(1ms);
+
+    // COPY may join in at any character, and gets a NUL for each long quiet spell.
+    std::string file;
+    std::size_t col = 0, longest = 0;
+    for (std::size_t i = 0; i < r.line.tx.size(); ++i) {
+        const auto gap = i > 0 ? r.line.tx[i].at - r.line.tx[i - 1].at : 9ms;
+        CHECK(gap >= 9ms); // no back-to-back characters
+        if (gap > 100ms) file.push_back('\0');
+        file.push_back(static_cast<char>(r.line.tx[i].byte));
+        col = r.line.tx[i].byte == '\n' ? 0 : col + 1;
+        longest = std::max(longest, col);
+    }
+    REQUIRE(file.find("\r\n") != std::string::npos);
+    CHECK(longest <= 127);
+    CHECK(file.front() == ':');
+    for (std::size_t at = file.find('\n'); at != std::string::npos && at + 1 < file.size(); at = file.find('\n', at + 1)) {
+        CHECK(file[at + 1] == ':');
+    }
+}
+
+TEST_CASE("msdos bootstrap: filler, then the paced batch file and Ctrl-Z at the batch rate")
 {
     Rig r;
     r.start("ECHO HI\r\n", {"A.COM"});
@@ -248,7 +276,7 @@ TEST_CASE("msdos bootstrap: blank lines, then the paced batch file and Ctrl-Z at
     CHECK(r.clock.now >= TP{} + 1s);
     std::string sent;
     for (const auto& t : r.line.tx) sent.push_back(static_cast<char>(t.byte));
-    CHECK(sent.rfind("\r\n\r\n\r\n", 0) == 0);
+    CHECK(sent == "::::");
 
     const std::size_t batchStart = r.line.tx.size();
     r.run(2s);
@@ -262,8 +290,30 @@ TEST_CASE("msdos bootstrap: blank lines, then the paced batch file and Ctrl-Z at
             CHECK(r.line.tx[i].at - r.line.tx[i - 1].at >= 9ms);
         }
     }
-    CHECK(batch == std::string("ECHO HI\r\n\x1A"));
+    CHECK(batch == std::string("\r\nECHO HI\r\n\x1A")); // the filler line is ended first
     CHECK(r.line.baud == 9600);
+}
+
+TEST_CASE("msdos bootstrap: transferring only while a file is on its way, so the LED says when to type")
+{
+    Rig r;
+    r.files["A.COM"] = bytes("01");
+    CHECK_FALSE(r.sender.transferring());
+    r.start("ECHO HI\r\n", {"A.COM"});
+    CHECK_FALSE(r.sender.transferring()); // filler: type COPY
+    while (r.sender.status().state == MsdosBootstrapSender::State::Preamble) r.run(1ms);
+    CHECK(r.sender.transferring());
+    r.run(2s);
+    CHECK_FALSE(r.sender.transferring()); // sent: type BOOTSTRP
+    r.line.push("?A.COM\rN");
+    r.run(5ms);
+    CHECK(r.sender.transferring());
+    r.line.push("K");
+    r.run(5ms);
+    r.line.push("K");
+    r.run(5ms);
+    CHECK_FALSE(r.sender.transferring());
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
 }
 
 TEST_CASE("msdos bootstrap: a batch file that already ends in Ctrl-Z gets no second one")
@@ -410,7 +460,7 @@ TEST_CASE("msdos bootstrap button: the first press sends the batch file and serv
 
     r.run(3s);
     REQUIRE(r.sender.status().state == MsdosBootstrapSender::State::WaitLoader);
-    CHECK(r.sender.status().batchSent == 7); // the batch file and Ctrl-Z
+    CHECK(r.sender.status().batchSent == 9); // the batch file and Ctrl-Z
     CHECK(r.sender.holds_line());
 
     // LOAD.COM asks without a name, acknowledges the file's block and its end.
@@ -430,16 +480,16 @@ TEST_CASE("msdos bootstrap button: the first press sends the batch file and serv
 TEST_CASE("msdos bootstrap button: a second press stops it, waiting for the line or holding it")
 {
     Rig r;
-    r.files["MKLOAD.BAT"] = bytes("ECHO\r\n");
+    r.files["BOOTSTRP.BAT"] = bytes("ECHO\r\n");
     r.files["FUJINET.SYS"] = bytes("drv");
-    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
-    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    toggle_msdos_bootstrap(r.sender, "BOOTSTRP.BAT");
+    toggle_msdos_bootstrap(r.sender, "BOOTSTRP.BAT");
     CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
 
-    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    toggle_msdos_bootstrap(r.sender, "BOOTSTRP.BAT");
     CHECK_FALSE(r.sender.line_idle(false));
     REQUIRE(r.line.baud == 2400);
-    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    toggle_msdos_bootstrap(r.sender, "BOOTSTRP.BAT");
     CHECK_FALSE(r.sender.holds_line());
     CHECK(r.line.baud == 115200);
 }
@@ -447,14 +497,14 @@ TEST_CASE("msdos bootstrap button: a second press stops it, waiting for the line
 TEST_CASE("msdos bootstrap button: FujiBus keeps the line when a file is missing")
 {
     Rig r;
-    SUBCASE("no driver") { r.files["MKLOAD.BAT"] = bytes("ECHO\r\n"); }
+    SUBCASE("no driver") { r.files["BOOTSTRP.BAT"] = bytes("ECHO\r\n"); }
     SUBCASE("no batch file") { r.files["FUJINET.SYS"] = bytes("drv"); }
     SUBCASE("empty batch file")
     {
         r.files["FUJINET.SYS"] = bytes("drv");
-        r.files["MKLOAD.BAT"] = {};
+        r.files["BOOTSTRP.BAT"] = {};
     }
-    const auto what = toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    const auto what = toggle_msdos_bootstrap(r.sender, "BOOTSTRP.BAT");
     CHECK(what.find("not started") == 0);
     CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
 }
@@ -474,7 +524,7 @@ TEST_CASE("msdos bootstrap: a line whose rate is fixed is never re-rated")
 TEST_CASE("msdos bootstrap: only bare DOS names are served")
 {
     CHECK(msdos_bootstrap_name_ok("FUJINET.SYS"));
-    CHECK(msdos_bootstrap_name_ok("mkload.bat"));
+    CHECK(msdos_bootstrap_name_ok("bootstrp.bat"));
     CHECK_FALSE(msdos_bootstrap_name_ok(""));
     CHECK_FALSE(msdos_bootstrap_name_ok(".."));
     CHECK_FALSE(msdos_bootstrap_name_ok("../X.SYS"));
@@ -556,11 +606,46 @@ TEST_CASE("msdos mode: the PC gets the utility disk from flash unless the boot s
     }
 }
 
+TEST_CASE("msdos bootstrap: a name repeated before the first block is no answer, and matches the queue in any case")
+{
+    Rig r;
+    r.files["KNX.COM"] = bytes("01234567");
+    r.start("", {"knx.com"});
+    r.run(100ms);
+    r.line.push("?KNX.COM\rN");
+    r.run(5ms);
+    REQUIRE(r.sender.status().state == MsdosBootstrapSender::State::Sending);
+    CHECK(r.sender.status().queue.empty());
+
+    r.line.push("?KNX.COM\rN"); // the first block was garbled
+    r.run(5ms);
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Sending);
+    CHECK(r.sender.status().resends == 1);
+    CHECK(r.sender.status().fileSent == 0);
+    auto f = frames(r.line.tx);
+    REQUIRE(f.size() == 2);
+    CHECK(f[1].seq == 0);
+
+    for (int i = 0; i < 3; ++i) {
+        r.line.push("K");
+        r.run(5ms);
+    }
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
+}
+
+TEST_CASE("msdos bootstrap config: a saved config with the batch file's old name uses the new one")
+{
+    tests::MemoryFileSystem fs("flash", fs::FileSystemKind::LocalFlash);
+    fs.create_file("fujinet.yaml", bytes("msdos_bootstrap:\n  batch: MKLOAD.BAT\n"));
+    config::YamlFujiConfigStoreFs store(&fs, nullptr, "fujinet.yaml", config::FujiConfig{});
+    CHECK(store.load().msdosBootstrap.batch == "BOOTSTRP.BAT");
+}
+
 TEST_CASE("msdos bootstrap config: defaults and yaml round trip")
 {
     config::FujiConfig cfg;
     CHECK(cfg.msdosBootstrap.dir == "flash:/boot/msdos/bootstrap");
-    CHECK(cfg.msdosBootstrap.batch == "MKLOAD.BAT");
+    CHECK(cfg.msdosBootstrap.batch == "BOOTSTRP.BAT");
     CHECK(cfg.msdosBootstrap.batchBaud == 2400);
     CHECK(cfg.msdosBootstrap.loadBaud == 9600);
 
@@ -612,7 +697,7 @@ diag::DiagResult run_cmd(diag::IDiagnosticProvider& p, std::vector<std::string> 
 TEST_CASE("msdos diagnostics: settings, start, status and cancel")
 {
     Rig r;
-    r.files["MKLOAD.BAT"] = bytes("ECHO\r\n");
+    r.files["BOOTSTRP.BAT"] = bytes("ECHO\r\n");
     r.files["FUJINET.SYS"] = bytes("drv");
     io::FujiDevice fuji(nullptr, nullptr);
     fuji.config_mut().msdosBootstrap.dir = "flash:/boot/msdos/bootstrap";
@@ -641,8 +726,8 @@ TEST_CASE("msdos diagnostics: settings, start, status and cancel")
 
     res = run_cmd(*provider, {"msdos.bootstrap", "FUJINET.SYS"});
     CHECK(res.status == diag::DiagStatus::Ok);
-    CHECK(res.text.find("COPY COM1 MKLOAD.BAT") != std::string::npos);
-    CHECK(res.text.find("FUJINET.SYS") != std::string::npos);
+    CHECK(res.text.find("COPY COM1 BOOTSTRP.BAT") != std::string::npos);
+    CHECK(res.text.find("type:  BOOTSTRP\r\n") != std::string::npos);
     CHECK(run_cmd(*provider, {"msdos.load"}).status == diag::DiagStatus::Busy);
 
     res = run_cmd(*provider, {"msdos.status"});
@@ -657,7 +742,13 @@ TEST_CASE("msdos diagnostics: settings, start, status and cancel")
     CHECK(res.text.find("state: idle\r\n") != std::string::npos);
     CHECK(res.text.find("last: cancelled\r\n") != std::string::npos);
 
-    r.files.erase("MKLOAD.BAT");
+    // The batch file fetches the driver whether or not the console names it.
+    r.files["OTHER.COM"] = bytes("x");
+    REQUIRE(run_cmd(*provider, {"msdos.bootstrap", "OTHER.COM"}).status == diag::DiagStatus::Ok);
+    CHECK(r.sender.status().queue == std::vector<std::string>{"FUJINET.SYS", "OTHER.COM"});
+    run_cmd(*provider, {"msdos.cancel"});
+
+    r.files.erase("BOOTSTRP.BAT");
     CHECK(run_cmd(*provider, {"msdos.bootstrap"}).status == diag::DiagStatus::NotFound);
 }
 

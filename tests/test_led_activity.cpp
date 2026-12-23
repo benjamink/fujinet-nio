@@ -25,6 +25,17 @@ TEST_CASE("mode blink inverts the LED each tick, then puts its level back")
     }
 }
 
+TEST_CASE("transfer blink starts lit, alternates, and is dark once the transfer ends")
+{
+    fujinet::platform::esp32::TransferBlink blink;
+    CHECK_FALSE(blink.tick(false));
+    for (const int ticks : {3, 20}) { // ended while lit, and after several periods
+        CAPTURE(ticks);
+        for (int i = 0; i < ticks; ++i) CHECK(blink.tick(true) == (i / 4 % 2 == 0));
+        CHECK_FALSE(blink.tick(false));
+    }
+}
+
 TEST_CASE("network activity holds the LED briefly and coalesces transfers")
 {
     fujinet::platform::esp32::NetworkActivityPulse pulse;

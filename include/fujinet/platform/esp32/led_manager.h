@@ -33,6 +33,18 @@ private:
     unsigned _ticks{0};
 };
 
+// Timer-side fast blink for a long transfer: on for 4 ticks, off for 4, from
+// the tick it starts.
+class TransferBlink {
+public:
+    bool tick(bool active) noexcept {
+        if (!active) { _ticks = 0; return false; }
+        return _ticks++ % 8 < 4;
+    }
+private:
+    unsigned _ticks{0};
+};
+
 // Timer-side slow blink, ticked once per half period. While active it inverts
 // the LED; when that ends the LED goes back to the level it had before.
 class SlowBlink {
@@ -91,6 +103,11 @@ public:
     /// does the blinking, so it stays even while the caller is busy.
     void setModeBlink(bool active) noexcept { _mode_blink.store(active, std::memory_order_relaxed); }
 
+    /// Blink the Bus LED, 100 ms on and 100 ms off, while a file goes over the
+    /// bus line; false gives it back to the activity pulse. Never blocks. Only
+    /// boards whose Bus LED shows activity (LedPins::network_activity) blink.
+    void setTransferBlink(bool active) noexcept { _transferring.store(active, std::memory_order_relaxed); }
+
     /// Check if an LED is currently on.
     /// @param id Which LED to check
     /// @return true if the LED is on
@@ -102,6 +119,8 @@ private:
     bool _initialized = false;        ///< True if setup() was called
     void* _activity_timer = nullptr;
     NetworkActivityPulse _activity_pulse;
+    std::atomic<bool> _transferring{false};
+    TransferBlink _transfer_blink;
     static void activity_tick(void* arg);
     void* _blink_timer = nullptr;
     std::atomic<bool> _mode_blink{false};

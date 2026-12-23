@@ -144,8 +144,8 @@ cradle) and the line is a byte stream; elsewhere `sender` is null,
 `msdos.load` and `msdos.cancel` answer not-ready with it.
 
 - `msdos.bootstrap [file ...]` — take the line at the transport's next idle
-  point (`state: claiming` until then), send `MKLOAD.BAT` to the PC's
-  `COPY COM1`, then serve the files to `LOAD.COM`, in order
+  point (`state: claiming` until then), send `BOOTSTRP.BAT` to the PC's
+  `COPY COM1`, then serve `FUJINET.SYS` and the files to `LOAD.COM`
 - `msdos.load [file ...]` — the same without the batch file
 - `msdos.status` — `enabled: yes` or `enabled: no` and a `reason`; then `state` (`idle`, `claiming`, `preamble`,
   `batch`, `wait-loader`, `sending`), batch and file progress, `queue`, `files_sent`,

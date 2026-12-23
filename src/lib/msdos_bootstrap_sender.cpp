@@ -3,6 +3,7 @@
 #include "fujinet/io/core/baud_control.h"
 
 #include <algorithm>
+#include <cctype>
 #include <thread>
 #include <utility>
 
@@ -13,6 +14,7 @@ namespace {
 constexpr std::uint8_t kCtrlZ = 0x1A;
 constexpr std::uint8_t kStx = 0x02;
 constexpr std::size_t kMaxName = 12; // DOS 8.3
+constexpr std::size_t kFillerWidth = 100; // a batch line may be 127 characters
 constexpr std::size_t kMaxDiscard = 16384;
 constexpr auto kHeldIdle = std::chrono::milliseconds(10);
 
@@ -20,6 +22,13 @@ constexpr auto kHeldIdle = std::chrono::milliseconds(10);
 std::chrono::microseconds char_time(std::uint32_t baud)
 {
     return std::chrono::microseconds(baud > 0 ? 10000000u / baud : 0);
+}
+
+bool same_dos_name(const std::string& a, const std::string& b)
+{
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
+        return std::toupper(x) == std::toupper(y);
+    });
 }
 
 } // namespace
@@ -87,6 +96,9 @@ bool MsdosBootstrapSender::start(std::vector<std::uint8_t> batch, std::vector<st
     if (!_batch.empty() && _batch.back() != kCtrlZ) {
         _batch.push_back(kCtrlZ); // ends COPY on the PC
     }
+    if (!_batch.empty() && _opts.preamble.count() > 0) {
+        _batch.insert(_batch.begin(), {'\r', '\n'}); // ends the filler line
+    }
     _batchIndex = 0;
     _stats.batchBytes = _batch.size();
     _queue.assign(files.begin(), files.end());
@@ -108,8 +120,9 @@ void MsdosBootstrapSender::take(TP now)
     if (!_batch.empty()) {
         set_rate(_opts.batchBaud, now);
         _state = State::Preamble;
+        _preambleCol = 0;
         _phaseEnd = _nextAt + _opts.preamble;
-        _stats.lastEvent = "sending blank lines: type COPY COM1 MKLOAD.BAT on the PC";
+        _stats.lastEvent = "sending filler: type COPY COM1 BOOTSTRP.BAT on the PC";
     } else {
         set_rate(_opts.loadBaud, now);
         enter_wait_loader(now);
@@ -145,6 +158,12 @@ bool MsdosBootstrapSender::holds_line() const
 {
     std::lock_guard<std::mutex> lock(_mutex);
     return held();
+}
+
+bool MsdosBootstrapSender::transferring() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _state == State::Batch || _state == State::Sending;
 }
 
 void MsdosBootstrapSender::set_rate(std::uint32_t baud, TP now)
@@ -204,17 +223,21 @@ void MsdosBootstrapSender::poll()
         if (now < _nextAt) {
             return;
         }
-        if (now >= _phaseEnd) {
+        if (now >= _phaseEnd && _preambleCol <= kFillerWidth) {
             _state = State::Batch;
-            _stats.lastEvent = "sending MKLOAD.BAT";
+            _stats.lastEvent = "sending BOOTSTRP.BAT";
             return;
         }
         {
-            static const std::uint8_t crlf[] = {'\r', '\n'};
-            _inner.write(crlf, sizeof crlf);
+            // Lines of ':', which COMMAND.COM skips as labels wherever COPY joined in. DOS puts
+            // NULs in the file while the line is quiet, and a line that starts with one is a
+            // "Bad command or file name": so the long gaps come only after a ':'.
+            const std::uint8_t c = _preambleCol < kFillerWidth ? ':' : _preambleCol == kFillerWidth ? '\r' : '\n';
+            _inner.write(&c, 1);
+            const std::chrono::steady_clock::duration pace = char_time(_opts.batchBaud) + _opts.charDelay;
+            _nextAt = now + (c == ':' ? std::max<std::chrono::steady_clock::duration>(_opts.preambleGap, pace) : pace);
+            _preambleCol = c == '\n' ? 0 : _preambleCol + 1;
         }
-        _nextAt = now + std::max<std::chrono::steady_clock::duration>(
-                            _opts.preambleGap, 2 * char_time(_opts.batchBaud));
         return;
 
     case State::Batch:
@@ -232,7 +255,7 @@ void MsdosBootstrapSender::poll()
         // The last character has had its time on the wire.
         set_rate(_opts.loadBaud, now);
         enter_wait_loader(now);
-        _stats.lastEvent = "MKLOAD.BAT sent: run MKLOAD, then LOAD <file> on the PC";
+        _stats.lastEvent = "BOOTSTRP.BAT sent: run BOOTSTRP on the PC";
         return;
 
     case State::WaitLoader: {
@@ -318,7 +341,8 @@ void MsdosBootstrapSender::handle_loader_byte(std::uint8_t b, TP now)
             return;
         }
         // A file the PC named takes the queue's place if the queue has it.
-        auto it = std::find(_queue.begin(), _queue.end(), name);
+        auto it = std::find_if(_queue.begin(), _queue.end(),
+                               [&name](const std::string& queued) { return same_dos_name(queued, name); });
         if (it != _queue.end()) {
             _queue.erase(it);
             _fromQueue = true;
@@ -352,6 +376,7 @@ void MsdosBootstrapSender::begin_file(const std::string& name, std::vector<std::
     _data = std::move(data);
     _offset = 0;
     _seq = 0;
+    _inName = false;
     _resendsInRow = 0;
     _state = State::Sending;
     _stats.file = name;
@@ -385,6 +410,18 @@ void MsdosBootstrapSender::send_block(TP now)
 
 void MsdosBootstrapSender::handle_ack_byte(std::uint8_t b, TP now)
 {
+    // Until the first block is in, LOAD.COM names its file again before each 'N'.
+    // The name's own letters are not answers.
+    if (_inName) {
+        _requestName.push_back(static_cast<char>(b));
+        _inName = b != '\r' && _requestName.size() <= kMaxName;
+        return;
+    }
+    if (b == '?') {
+        _inName = true;
+        _requestName.clear();
+        return;
+    }
     if (b == 'K') {
         const std::size_t len = std::min(_opts.blockSize, _data.size() - _offset);
         _resendsInRow = 0;

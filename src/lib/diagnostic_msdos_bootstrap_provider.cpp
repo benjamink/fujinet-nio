@@ -6,6 +6,7 @@
 #include "fujinet/io/msdos_bootstrap_sender.h"
 #include "fujinet/io/msdos_bootstrap_setup.h"
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -35,7 +36,7 @@ public:
         });
         out.push_back(DiagCommandSpec{
             .name = "msdos.bootstrap",
-            .summary = "take the serial line, send MKLOAD.BAT to COPY COM1, then serve LOAD.COM the files",
+            .summary = "take the serial line, send BOOTSTRP.BAT to COPY COM1, then serve FUJINET.SYS and the files",
             .usage = "msdos.bootstrap [file ...]",
             .safe = false,
         });
@@ -99,9 +100,13 @@ private:
 
     DiagResult cmd_start(const DiagArgsView& args, bool withBatch)
     {
+        std::vector<std::string> names(args.argv.begin() + 1, args.argv.end());
+        const auto isDriver = [](const std::string& n) { return ascii_iequals(n, io::kMsdosDriverFile); };
+        if (withBatch && std::none_of(names.begin(), names.end(), isDriver)) {
+            names.insert(names.begin(), io::kMsdosDriverFile); // the batch file fetches it
+        }
         std::vector<std::string> files;
-        for (std::size_t i = 1; i < args.argv.size(); ++i) {
-            std::string name(args.argv[i]);
+        for (auto& name : names) {
             if (!io::msdos_bootstrap_name_ok(name)) {
                 return DiagResult::invalid_args("not a DOS file name: " + name);
             }
@@ -128,17 +133,17 @@ private:
             text += "The serial line is the PC's now (FujiBus is off until the bootstrap ends).\r\n";
             text += "On the PC, within " +
                     std::to_string(std::chrono::duration_cast<std::chrono::seconds>(o.preamble).count()) +
-                    " s, type:  COPY COM1 MKLOAD.BAT\r\n";
-            text += "When it says 1 File(s) copied, type:  MKLOAD\r\n";
+                    " s, type:  COPY COM1 BOOTSTRP.BAT\r\n";
+            text += "When it says 1 File(s) copied, type:  BOOTSTRP\r\n";
+            text += "It fetches FUJINET.SYS and adds it to CONFIG.SYS.\r\n";
         } else {
             text += "The serial line is the PC's now (FujiBus is off until the bootstrap ends).\r\n";
         }
         if (files.empty()) {
-            text += "Then LOAD <file> fetches a file from " + cfg().dir + " (LOAD.COM must name it).\r\n";
-        } else {
-            text += "Then, for each file:  LOAD <name>   (served in this order:";
-            for (const auto& f : files) text += " " + f;
-            text += ")\r\n";
+            text += "LOAD <name> on the PC fetches a file from " + cfg().dir + ".\r\n";
+        }
+        for (const auto& f : files) {
+            if (!withBatch || !isDriver(f)) text += "On the PC, type:  LOAD " + f + "\r\n";
         }
         text += "msdos.status shows progress; msdos.cancel gives the line back.\r\n";
         return DiagResult::ok(std::move(text));

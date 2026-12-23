@@ -518,6 +518,7 @@ extern "C" void fujinet_core_task(void* arg)
         if (msdosBoot) {
             msdosBoot->poll();
             services.leds->setModeBlink(msdosBoot->holds_line());
+            services.leds->setTransferBlink(msdosBoot->transferring());
         }
         core.tick();
 
