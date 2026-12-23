@@ -110,9 +110,13 @@ config::BootConfig msdos_effective_boot_config(const config::BootConfig& boot, b
     if (!msdosMode || boot.mode != config::BootMode::Config || boot.configUri != config::BootConfig{}.configUri) {
         return boot;
     }
-    // A disk someone put at the generic path (the POSIX host folder, an SD card) still wins.
-    auto [fs, path] = storage.resolveUri(boot.configUri);
-    if (fs && !path.empty() && fs->exists(path)) {
+    const auto exists = [&storage](const std::string& uri) {
+        auto [fs, path] = storage.resolveUri(uri);
+        return fs && !path.empty() && fs->exists(path);
+    };
+    // A disk someone put at the generic path (the POSIX host folder, an SD card) still wins. Every serial build has
+    // the bootstrap, so without the MS-DOS disk in flash this is not a PC's FujiNet: leave its boot settings alone.
+    if (exists(boot.configUri) || !exists(kMsdosBootDiskUri)) {
         return boot;
     }
     config::BootConfig out = boot;

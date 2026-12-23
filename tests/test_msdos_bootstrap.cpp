@@ -459,6 +459,18 @@ TEST_CASE("msdos mode: the PC gets the utility disk from flash unless the boot s
         CHECK(eff.mode == config::BootMode::Config);
         CHECK(eff.readOnly == generic.readOnly);
     }
+    SUBCASE("no MS-DOS disk in flash (another platform's build): unchanged")
+    {
+        fs::StorageManager other;
+        REQUIRE(other.registerFileSystem(
+            std::make_unique<tests::MemoryFileSystem>("flash", fs::FileSystemKind::LocalFlash)));
+        CHECK(msdos_effective_boot_config(generic, true, other).configUri == generic.configUri);
+    }
+    SUBCASE("no flash filesystem (POSIX): unchanged")
+    {
+        fs::StorageManager none;
+        CHECK(msdos_effective_boot_config(generic, true, none).configUri == generic.configUri);
+    }
     SUBCASE("not MS-DOS mode (TRS-80 loader, cradle, packet link): unchanged")
     {
         CHECK(msdos_effective_boot_config(generic, false, storage).configUri == generic.configUri);

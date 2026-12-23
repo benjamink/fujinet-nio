@@ -73,7 +73,7 @@ card when one is mounted, otherwise in flash, mirrored), so set it with
 
 The MS-DOS utility disk, `msdos/autorun.img` (config-nio and the `F` tools),
 needs no yaml: an RS-232 unit in MS-DOS mode (TRS-80 loader off) mounts
-`flash:/boot/msdos/autorun.img` while `boot.config_uri` is the generic default,
+`flash:/boot/msdos/autorun.img`, if it is there, while `boot.config_uri` is the generic default,
 and `FUJINET.SYS` shows it on the PC's first free drive letter. Build it with
 `scripts/build.sh msdos-boot-disk` in the workspace. See
 [`docs/msdos_bootstrap.md`](../../../docs/msdos_bootstrap.md), "The utility disk".
