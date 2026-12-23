@@ -484,6 +484,16 @@ underneath still knows nothing of SLIP or FujiBus; it only grants the line,
 and the coordinator decides when, on the core task, so a hand-over cannot cut
 into a request or a response. See [`hotsync.md`](hotsync.md), "Cradle".
 
+The transport has one coordinator slot, so one user of the line is installed
+at most. The others:
+
+- The TRS-80 Model 4P serial loader ([`trs80_loader.md`](trs80_loader.md))
+  never takes the line from a FujiBus peer. It writes its probes only after
+  `idle_seconds` without a valid frame and never while bytes are waiting, and
+  hides the line from FujiBus only while the 4P's ROM is answering. A valid
+  frame (`frame_received(true)`) hands the line straight back. The cradle wins
+  the slot when both are configured.
+
 ---
 
 ## **3. FujiBus & SLIP Protocol Layer**

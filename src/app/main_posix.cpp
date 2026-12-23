@@ -41,6 +41,7 @@
 #include "fujinet/platform/posix/udp_channel.h"
 #include "fujinet/platform/posix/wifi_link.h"
 #include "fujinet/core/version.h"
+#include "fujinet/io/trs80_loader_setup.h"
 
 using namespace fujinet;
 using namespace fujinet::io::protocol;
@@ -283,6 +284,7 @@ int main()
         core.deviceManager().getDevice(fujinet::io::protocol::to_device_id(
             fujinet::io::protocol::WireDeviceId::DiskService)));
     std::unique_ptr<fujinet::platform::posix::AtariNetSioIngress> atariNetSioIngress;
+    std::unique_ptr<fujinet::io::Trs80LoaderSender> trs80Loader;
     std::unique_ptr<fujinet::io::IecDeviceSet> iecDevices;
     std::unique_ptr<fujinet::io::NetIecIngress> netIecIngress;
 #if defined(FN_BUILD_C64_NETIEC)
@@ -348,8 +350,19 @@ int main()
     // offers the cradle its line through the runtime's coordinator.
     auto hotsync = fujinet::hotsync::start_hotsync(
         {core.storageManager(), config.hotsync, fujiConcrete, diagRegistry}, channel);
-    core::setup_transports(core, *channel, profile, &config,
-                           hotsync ? hotsync->bus_line_coordinator() : nullptr);
+    // TRS-80 Model 4P: send the ROM serial loader a load module ourselves when the line goes quiet.
+    // The cradle's coordinator and this sender both want the transport's coordinator slot; HotSync wins.
+    if (config.trs80Loader.enabled && hotsync && hotsync->bus_line_coordinator()) {
+        FN_LOGW(TAG, "trs80_loader ignored: the HotSync cradle owns the FujiBus line");
+    } else if (config.trs80Loader.enabled) {
+        trs80Loader = fujinet::io::make_trs80_loader_sender(
+            *channel, config.trs80Loader, core.storageManager(),
+            [] { return std::chrono::steady_clock::now(); },
+            [](std::chrono::microseconds d) { std::this_thread::sleep_for(d); });
+    }
+    core::setup_transports(core, trs80Loader ? static_cast<io::Channel&>(*trs80Loader) : *channel, profile, &config,
+                           trs80Loader ? static_cast<io::IBusLineCoordinator*>(trs80Loader.get())
+                                       : (hotsync ? hotsync->bus_line_coordinator() : nullptr));
 #endif
 
     const auto idleDelay = posix_idle_delay(profile);
@@ -363,6 +376,7 @@ int main()
     while (running) {
         if (atariNetSioIngress) atariNetSioIngress->poll();
         if (netIecIngress) netIecIngress->poll();
+        if (trs80Loader) trs80Loader->poll();
         core.tick();
 
         running = console.step(0);

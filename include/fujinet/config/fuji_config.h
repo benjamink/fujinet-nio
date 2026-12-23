@@ -63,6 +63,14 @@ struct AtariSioConfig {
     bool          procNotify{false};          // pulse PROC when a network session becomes readable (docs/atari/proc.md)
 };
 
+/// Sends the TRS-80 Model 4P's ROM serial loader a load module by itself (see io::Trs80LoaderSender).
+struct Trs80LoaderConfig {
+    bool        enabled{false};
+    std::string path;                 // storage URI of the load module, e.g. flash:/boot/trs80/nioboot.cmd
+    int         probeIntervalMs{100}; // between 0x55 probes while the 4P is silent
+    int         idleSeconds{10};      // with no valid FujiBus frame for this long, start probing
+};
+
 struct ClockConfig {
     std::string timezone{"UTC"};  // POSIX timezone string, e.g. "UTC-8:45" or "CET-1CEST,M3.5.0,M10.5.0/3"
     bool        enabled{true};
@@ -201,6 +209,7 @@ struct FujiConfig {
     ChannelConfig        channel;
     ContentTranslationConfig translation;
     HotSyncConfig        hotsync;
+    Trs80LoaderConfig    trs80Loader;
     VisorConfig          visor;
 };
 

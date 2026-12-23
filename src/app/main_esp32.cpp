@@ -42,6 +42,8 @@ extern "C" {
 #include "fujinet/diag/diagnostic_registry.h"
 #include "fujinet/fs/boot_mount.h"
 #include "fujinet/hotsync/hotsync_init.h"
+#include "fujinet/io/trs80_loader_setup.h"
+#include "esp_rom_sys.h"
 
 #include <atomic>
 #include <chrono>
@@ -344,9 +346,30 @@ extern "C" void fujinet_core_task(void* arg)
     auto hotsync = fujinet::hotsync::start_hotsync(
         {core.storageManager(), config.hotsync, services.fuji, diagRegistry}, channel);
 
+    // TRS-80 Model 4P: send the ROM serial loader a load module ourselves when the line goes quiet.
+    // The cradle's coordinator and this sender both want the transport's coordinator slot; HotSync wins.
+    std::unique_ptr<fujinet::io::Trs80LoaderSender> trs80Loader;
+    if (channel && config.trs80Loader.enabled) {
+        if (hotsync && hotsync->bus_line_coordinator()) {
+            FN_LOGW(TAG, "trs80_loader ignored: the HotSync cradle owns the FujiBus line");
+        } else {
+            // The loop ticks at 100 Hz, far slower than the ROM loader's 2 ms per byte, so one poll() streams the
+            // whole module: busy-wait the gap, and yield a tick now and then so the idle task and watchdog run.
+            trs80Loader = fujinet::io::make_trs80_loader_sender(
+                *channel, config.trs80Loader, core.storageManager(),
+                [] { return std::chrono::steady_clock::now(); },
+                [n = 0u](std::chrono::microseconds d) mutable {
+                    esp_rom_delay_us(static_cast<std::uint32_t>(d.count()));
+                    if (++n % 25 == 0) vTaskDelay(1);
+                });
+        }
+    }
+
     if (channel) {
-        core::setup_transports(core, *channel, profile, &config,
-                               hotsync ? hotsync->bus_line_coordinator() : nullptr);
+        core::setup_transports(core, trs80Loader ? static_cast<fujinet::io::Channel&>(*trs80Loader) : *channel,
+                               profile, &config,
+                               trs80Loader ? static_cast<fujinet::io::IBusLineCoordinator*>(trs80Loader.get())
+                                           : (hotsync ? hotsync->bus_line_coordinator() : nullptr));
         FN_ELOG("transport initialized");
     }
 
@@ -438,6 +461,7 @@ extern "C" void fujinet_core_task(void* arg)
 #if defined(FN_BUILD_ATARI_FUJIBUS_SIO)
         if (atariSioIngress) atariSioIngress->poll();
 #endif
+        if (trs80Loader) trs80Loader->poll();
         core.tick();
 
         // start phase-1 services after a small delay
@@ -492,6 +516,7 @@ extern "C" void app_main(void)
     // Turn our own tags back up a bit
     esp_log_level_set("button",      ESP_LOG_INFO);
     esp_log_level_set("clock",       ESP_LOG_INFO);
+    esp_log_level_set("trs80loader", ESP_LOG_INFO);
     esp_log_level_set("config",      ESP_LOG_INFO);
     esp_log_level_set("console",     ESP_LOG_INFO);
     esp_log_level_set("core",        ESP_LOG_INFO);

@@ -242,6 +242,14 @@ static void from_yaml(const YAML::Node& node, HotSyncConfig& out)
     out.backup   = yaml_lower_ascii(get_or<std::string>(node, "backup", out.backup));
 }
 
+static void from_yaml(const YAML::Node& node, Trs80LoaderConfig& out)
+{
+    out.enabled         = get_or<bool>(node, "enabled", out.enabled);
+    out.path            = get_or<std::string>(node, "path", out.path);
+    out.probeIntervalMs = get_or<int>(node, "probe_interval_ms", out.probeIntervalMs);
+    out.idleSeconds     = get_or<int>(node, "idle_seconds", out.idleSeconds);
+}
+
 static void from_yaml(const YAML::Node& node, VisorConfig& out)
 {
     auto parsed = out;
@@ -308,6 +316,10 @@ static void from_yaml(const YAML::Node& root, FujiConfig& cfg)
     }
 
     if (auto n = root["visor"]) from_yaml(n, cfg.visor);
+
+    if (auto n = root["trs80_loader"]) {
+        from_yaml(n, cfg.trs80Loader);
+    }
 
     if (auto n = root["hotsync"]) {
         from_yaml(n, cfg.hotsync);
@@ -421,6 +433,14 @@ static void to_yaml(YAML::Emitter& out, const FujiConfig& cfg, bool emitVisorDef
     out << YAML::Key << "image" << YAML::Value << YAML::BeginMap;
     out << YAML::Key << "max_pixels" << YAML::Value << cfg.translation.image.maxPixels;
     out << YAML::EndMap; // image
+    out << YAML::EndMap;
+
+    // trs80_loader:
+    out << YAML::Key << "trs80_loader" << YAML::Value << YAML::BeginMap;
+    out << YAML::Key << "enabled"           << YAML::Value << cfg.trs80Loader.enabled;
+    out << YAML::Key << "path"              << YAML::Value << cfg.trs80Loader.path;
+    out << YAML::Key << "probe_interval_ms" << YAML::Value << cfg.trs80Loader.probeIntervalMs;
+    out << YAML::Key << "idle_seconds"      << YAML::Value << cfg.trs80Loader.idleSeconds;
     out << YAML::EndMap;
 
     // hotsync:
