@@ -141,6 +141,12 @@ MsdosBootstrapSender::Status MsdosBootstrapSender::status() const
     return s;
 }
 
+bool MsdosBootstrapSender::holds_line() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    return held();
+}
+
 void MsdosBootstrapSender::set_rate(std::uint32_t baud, TP now)
 {
     if (_baud != nullptr && baud != 0 && _baud->baud_rate() != baud && !_baud->set_baud_rate(baud)) {

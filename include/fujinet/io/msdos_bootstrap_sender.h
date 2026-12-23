@@ -3,9 +3,9 @@
 // Bootstraps an MS-DOS PC that has nothing but COMMAND.COM over the FujiBus
 // serial line (docs/msdos_bootstrap.md).
 //
-// On request (msdos.bootstrap on the console) it asks for the line, takes it
-// from FujiBus at the transport's next idle point, and plays the host side of
-// the serial bootstrap:
+// On request (msdos.bootstrap on the console, or button A on an FN-RS232) it
+// asks for the line, takes it from FujiBus at the transport's next idle point,
+// and plays the host side of the serial bootstrap:
 //
 // 1. At the batch rate (DOS's COM1 default, 2400 8N1) it sends blank lines
 //    for a while, then the plain-text MKLOAD.BAT and a Ctrl-Z. The PC
@@ -35,8 +35,9 @@
 //
 // poll() drives it from the main loop and never blocks for long: one batch
 // character per call at most, so the pacing holds however late a call runs.
-// start(), cancel() and status() come from the console, which both mains run
-// on the core task; the mutex keeps them safe should that change.
+// start(), cancel() and status() come from the console and the button, which
+// the mains handle on the core task; the mutex keeps them safe should that
+// change.
 
 #include "fujinet/io/core/channel.h"
 #include "fujinet/io/transport/bus_line_coordinator.h"
@@ -115,6 +116,8 @@ public:
     // Gives the line back to FujiBus at once, or stops waiting for it.
     void cancel();
     Status status() const;
+    // True while the line is the PC's: from the hand-over until FujiBus has it back.
+    bool holds_line() const;
     void set_options(const MsdosBootstrapOptions& opts);
     MsdosBootstrapOptions options() const;
     // Reads `name` from the options' dir through the FileLoader.

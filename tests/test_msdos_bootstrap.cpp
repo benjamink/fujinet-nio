@@ -397,6 +397,68 @@ TEST_CASE("msdos bootstrap: no LOAD for the idle time, or a cancel, gives the li
     CHECK(r.line.baud == 115200);
 }
 
+TEST_CASE("msdos bootstrap button: the first press sends the batch file and serves FUJINET.SYS")
+{
+    Rig r;
+    r.files["BOOT.BAT"] = bytes("ECHO\r\n");
+    r.files["FUJINET.SYS"] = bytes("drv");
+    toggle_msdos_bootstrap(r.sender, "BOOT.BAT");
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Claiming);
+    CHECK_FALSE(r.sender.holds_line()); // FujiBus still has it
+    CHECK_FALSE(r.sender.line_idle(false));
+    CHECK(r.sender.holds_line());
+
+    r.run(3s);
+    REQUIRE(r.sender.status().state == MsdosBootstrapSender::State::WaitLoader);
+    CHECK(r.sender.status().batchSent == 7); // the batch file and Ctrl-Z
+    CHECK(r.sender.holds_line());
+
+    // LOAD.COM asks without a name, acknowledges the file's block and its end.
+    const std::size_t from = r.line.tx.size();
+    for (const char* reply : {"N", "K", "K"}) {
+        r.line.push(reply);
+        r.run(10ms);
+    }
+    const auto sent = frames(r.line.tx, from);
+    REQUIRE(sent.size() == 2);
+    CHECK(sent[0].data == bytes("drv"));
+    CHECK(sent[1].data.empty());
+    CHECK_FALSE(r.sender.holds_line());
+    CHECK(r.line.baud == 115200);
+}
+
+TEST_CASE("msdos bootstrap button: a second press stops it, waiting for the line or holding it")
+{
+    Rig r;
+    r.files["MKLOAD.BAT"] = bytes("ECHO\r\n");
+    r.files["FUJINET.SYS"] = bytes("drv");
+    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
+
+    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    CHECK_FALSE(r.sender.line_idle(false));
+    REQUIRE(r.line.baud == 2400);
+    toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    CHECK_FALSE(r.sender.holds_line());
+    CHECK(r.line.baud == 115200);
+}
+
+TEST_CASE("msdos bootstrap button: FujiBus keeps the line when a file is missing")
+{
+    Rig r;
+    SUBCASE("no driver") { r.files["MKLOAD.BAT"] = bytes("ECHO\r\n"); }
+    SUBCASE("no batch file") { r.files["FUJINET.SYS"] = bytes("drv"); }
+    SUBCASE("empty batch file")
+    {
+        r.files["FUJINET.SYS"] = bytes("drv");
+        r.files["MKLOAD.BAT"] = {};
+    }
+    const auto what = toggle_msdos_bootstrap(r.sender, "MKLOAD.BAT");
+    CHECK(what.find("not started") == 0);
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
+}
+
 TEST_CASE("msdos bootstrap: a line whose rate is fixed is never re-rated")
 {
     ManualClock clock;

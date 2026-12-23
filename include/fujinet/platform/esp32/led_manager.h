@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 namespace fujinet::platform::esp32 {
@@ -30,6 +31,24 @@ public:
 private:
     std::uint32_t _seen{0};
     unsigned _ticks{0};
+};
+
+// Timer-side slow blink, ticked once per half period. While active it inverts
+// the LED; when that ends the LED goes back to the level it had before.
+class SlowBlink {
+public:
+    bool tick(bool active, bool current) noexcept {
+        if (active) {
+            if (!_active) { _active = true; _rest = current; }
+            return !current;
+        }
+        if (!_active) return current;
+        _active = false;
+        return _rest;
+    }
+private:
+    bool _active{false};
+    bool _rest{false};
 };
 
 /// Manages status LEDs on the FujiNet device.
@@ -67,6 +86,11 @@ public:
     /// @param count Number of blinks (default 1)
     void blink(LedId id, int count = 1);
 
+    /// Blink the Wi-Fi LED, half a second on and half a second off, to show a
+    /// special mode; false ends it and restores the LED. Never blocks: a timer
+    /// does the blinking, so it stays even while the caller is busy.
+    void setModeBlink(bool active) noexcept { _mode_blink.store(active, std::memory_order_relaxed); }
+
     /// Check if an LED is currently on.
     /// @param id Which LED to check
     /// @return true if the LED is on
@@ -79,6 +103,10 @@ private:
     void* _activity_timer = nullptr;
     NetworkActivityPulse _activity_pulse;
     static void activity_tick(void* arg);
+    void* _blink_timer = nullptr;
+    std::atomic<bool> _mode_blink{false};
+    SlowBlink _slow_blink;
+    static void blink_tick(void* arg);
 };
 
 } // namespace fujinet::platform::esp32

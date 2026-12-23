@@ -4,6 +4,7 @@
 #include "fujinet/io/core/baud_control.h"
 
 #include <cctype>
+#include <utility>
 
 namespace fujinet::io {
 
@@ -90,6 +91,27 @@ std::unique_ptr<MsdosBootstrapSender> make_msdos_bootstrap_sender(Channel& inner
     };
     return std::make_unique<MsdosBootstrapSender>(inner, baud, msdos_bootstrap_options(config), std::move(load),
                                                   std::move(now));
+}
+
+std::string toggle_msdos_bootstrap(MsdosBootstrapSender& sender, const std::string& batchName)
+{
+    if (sender.status().state != MsdosBootstrapSender::State::Idle) {
+        sender.cancel();
+        return "cancelled; FujiBus has the line";
+    }
+    const std::string dir = sender.options().dir;
+    if (!sender.read_file(kMsdosDriverFile)) {
+        return "not started: no " + std::string(kMsdosDriverFile) + " in " + dir;
+    }
+    auto batch = sender.read_file(batchName);
+    if (!batch || batch->empty()) {
+        return "not started: no batch file " + batchName + " in " + dir;
+    }
+    std::string error;
+    if (!sender.start(std::move(*batch), {kMsdosDriverFile}, error)) {
+        return "not started: " + error;
+    }
+    return "started: type COPY COM1 MKLOAD.BAT on the PC";
 }
 
 std::string msdos_bootstrap_inactive_reason(bool trs80LoaderOwnsLine, bool cradleOwnsLine, bool running)

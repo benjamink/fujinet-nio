@@ -34,6 +34,14 @@ std::unique_ptr<MsdosBootstrapSender> make_msdos_bootstrap_sender(Channel& inner
                                                                   fs::StorageManager& storage,
                                                                   MsdosBootstrapSender::Clock now);
 
+// The driver a PC needs to use the FujiNet: what the button's bootstrap serves.
+inline constexpr const char* kMsdosDriverFile = "FUJINET.SYS";
+
+// The FujiNet's button: starts the bootstrap as `msdos.bootstrap FUJINET.SYS` does, sending the batch file
+// `batchName` first; when one is running, or waiting for the line, cancels it. Nothing starts when either file is
+// missing. Returns what it did, for the log.
+std::string toggle_msdos_bootstrap(MsdosBootstrapSender& sender, const std::string& batchName);
+
 // Why the MS-DOS bootstrap is not available, for msdos.status; empty when it is (`running`). Checked in the order
 // the mains decide: the TRS-80 loader or the Palm cradle has the line, or the line is a packet link.
 std::string msdos_bootstrap_inactive_reason(bool trs80LoaderOwnsLine, bool cradleOwnsLine, bool running);
