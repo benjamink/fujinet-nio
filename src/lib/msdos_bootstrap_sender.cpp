@@ -389,6 +389,7 @@ void MsdosBootstrapSender::begin_file(const std::string& name, std::vector<std::
 void MsdosBootstrapSender::send_block(TP now)
 {
     discard_input(); // stale prods from before this block
+    _inName = false; // a stray '?' from the line must not swallow the answers to this block
     const std::size_t len = std::min(_opts.blockSize, _data.size() - _offset);
     std::vector<std::uint8_t> frame;
     frame.reserve(len + 6);

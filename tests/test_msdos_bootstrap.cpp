@@ -633,6 +633,31 @@ TEST_CASE("msdos bootstrap: a name repeated before the first block is no answer,
     CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
 }
 
+TEST_CASE("msdos bootstrap: a stray '?' from the line costs one resend, not the file")
+{
+    Rig r;
+    r.opts.ackTimeout = 1s;
+    r.sender.set_options(r.opts);
+    r.files["A.COM"] = bytes("01234567");
+    r.start("", {"A.COM"});
+    r.run(100ms);
+    r.line.push("?A.COM\rN");
+    r.run(5ms);
+    r.line.push("K"); // the first block is in
+    r.run(5ms);
+    r.line.push("?"); // noise: the next answer is taken for part of a name
+    r.run(5ms);
+    r.line.push("K");
+    r.run(1500ms); // no answer seen: the block goes again, once
+    CHECK(r.sender.status().resends == 1);
+    for (int i = 0; i < 2; ++i) {
+        r.line.push("K"); // the second block, then the end of the file
+        r.run(5ms);
+    }
+    CHECK(r.sender.status().filesDone == 1);
+    CHECK(r.sender.status().state == MsdosBootstrapSender::State::Idle);
+}
+
 TEST_CASE("msdos bootstrap config: a saved config with the batch file's old name uses the new one")
 {
     tests::MemoryFileSystem fs("flash", fs::FileSystemKind::LocalFlash);
