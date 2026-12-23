@@ -5,6 +5,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <string_view>
+#include <system_error>
 #if defined(FN_POSIX_TEST_CLOCK)
 #include <optional>
 #endif
@@ -158,8 +161,14 @@ bool set_timezone(const char* posix_tz)
 
 std::string get_timezone()
 {
-    const char* tz = std::getenv("TZ");
-    return tz ? std::string(tz) : std::string("UTC");
+    if (const char* tz = std::getenv("TZ")) return tz;
+
+    // The host's own zone: /etc/localtime links to .../zoneinfo/<name>.
+    std::error_code ec;
+    const std::string target = std::filesystem::read_symlink("/etc/localtime", ec).generic_string();
+    constexpr std::string_view kZones = "/zoneinfo/";
+    const auto at = target.find(kZones);
+    return at == std::string::npos ? std::string("UTC") : target.substr(at + kZones.size());
 }
 
 bool validate_timezone(const char* posix_tz)

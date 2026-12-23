@@ -118,6 +118,21 @@ workspace, which builds config-nio first) and installed into
 `distfiles/esp32-data/boot/msdos/`; `boot_images = msdos` packs it into flash.
 On POSIX, put it at `fujinet-data/boot/autorun.img`.
 
+## Date and time
+
+When `FUJINET.SYS` starts, it sets the DOS date and time to the FujiNet's local
+time. The FujiNet gets UTC from the network; tell it your timezone once, on its
+console:
+
+```text
+clock.set timezone EST5EDT,M3.2.0,M11.1.0
+clock.save
+```
+
+Until a timezone is chosen, the driver leaves the PC's clock alone. See
+[`clock`](diagnostics.md#provider-clock) for the zone format, and
+fujinet-nio-driver's README for the driver's `FUJI_CLOCK` option.
+
 ## Files
 
 `msdos_bootstrap.dir` (default `flash:/boot/msdos/bootstrap`) holds

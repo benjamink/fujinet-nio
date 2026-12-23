@@ -1,8 +1,10 @@
 #include "fujinet/io/devices/fuji_device.h"
 
 #include "fujinet/build/profile.h"
+#include "fujinet/core/logging.h"
 #include "fujinet/core/version.h"
 #include "fujinet/io/devices/fuji_commands.h"
+#include "fujinet/platform/time.h"
 
 #include <algorithm>
 #include <string_view>
@@ -16,6 +18,7 @@ using fujinet::io::protocol::to_fuji_command;
 
 namespace {
 
+constexpr const char* TAG = "fuji";
 constexpr std::uint8_t INFO_VERSION = 1;
 constexpr std::size_t MAX_FIRMWARE_VERSION = 32;
 constexpr std::size_t MAX_PROFILE_NAME = 64;
@@ -72,6 +75,14 @@ void FujiDevice::poll()
 void FujiDevice::start()
 {
     load_config();
+
+    // Unset leaves the platform's zone alone: UTC on the boards, the host's own on POSIX.
+    if (_config.clock.timezone_configured()) {
+        const char* tz = _config.clock.timezone.c_str();
+        if (!platform::validate_timezone(tz) || !platform::set_timezone(tz)) {
+            FN_LOGW(TAG, "clock.timezone '%s' is not a usable timezone; ignored", tz);
+        }
+    }
 }
 
 IOResponse FujiDevice::handle_get_info(const IORequest& request)

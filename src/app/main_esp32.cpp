@@ -409,6 +409,8 @@ extern "C" void fujinet_core_task(void* arg)
     // Not tied to a Channel: the Atari SIO profile has none, and still needs boot.* on the console.
     bootDiag = fujinet::diag::create_boot_diagnostic_provider(services.fuji);
     if (bootDiag) diagRegistry.add_provider(*bootDiag);
+    auto clockDiag = fujinet::diag::create_clock_diagnostic_provider(services.fuji);
+    diagRegistry.add_provider(*clockDiag);
     trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(
         services.fuji, trs80Loader.get(),
         fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, channel.get(), cradleOwnsLine,

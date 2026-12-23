@@ -8,11 +8,30 @@
 
 #include "fujinet/platform/time.h"
 
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 
 namespace fujinet::platform {
+
+bool is_posix_timezone(const char* tz)
+{
+    if (!tz) return false;
+    if (std::strcmp(tz, "UTC") == 0 || std::strcmp(tz, "GMT") == 0) return true;
+
+    const char* p = tz;
+    std::size_t nameLen = 0;
+    if (*p == '<') {
+        for (++p; *p && *p != '>'; ++p) ++nameLen;
+        if (*p++ != '>') return false;
+    } else {
+        for (; std::isalpha(static_cast<unsigned char>(*p)); ++p) ++nameLen;
+    }
+    if (nameLen < 3) return false;
+    if (*p == '+' || *p == '-') ++p;
+    return std::isdigit(static_cast<unsigned char>(*p)) != 0;
+}
 
 ScopedTimezone::ScopedTimezone(const char* new_tz)
     : had_tz_(false)

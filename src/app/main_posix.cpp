@@ -212,6 +212,9 @@ int main()
     fujiConcrete->start();
     const auto& config = fujiConcrete->config();
 
+    auto clockDiag = fujinet::diag::create_clock_diagnostic_provider(fujiConcrete);
+    diagRegistry.add_provider(*clockDiag);
+
     auto wifiLink = std::make_unique<fujinet::platform::posix::PosixWifiLink>(
         fujinet::platform::posix::PosixWifiLink::mode_from_environment(),
         [] {

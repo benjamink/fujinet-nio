@@ -167,22 +167,8 @@ std::string get_timezone()
 
 bool validate_timezone(const char* posix_tz)
 {
-    if (!posix_tz || posix_tz[0] == '\0') {
-        return false;
-    }
-    
-    // Try to apply the timezone temporarily and see if it works
-    ScopedTimezone scoped_tz(posix_tz);
-    
-    time_t now = ::time(nullptr);
-    tm local_tm{};
-    
-    if (::localtime_r(&now, &local_tm) == nullptr) {
-        return false;
-    }
-    
-    // If we got here, the timezone was accepted
-    return true;
+    // newlib has no zone database and takes what it cannot parse as UTC.
+    return is_posix_timezone(posix_tz);
 }
 
 bool get_local_time(std::uint64_t unix_seconds, const char* tz, LocalTime& out)

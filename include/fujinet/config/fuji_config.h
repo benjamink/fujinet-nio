@@ -86,6 +86,9 @@ struct MsdosBootstrapConfig {
 struct ClockConfig {
     std::string timezone{"UTC"};  // POSIX timezone string, e.g. "UTC-8:45" or "CET-1CEST,M3.5.0,M10.5.0/3"
     bool        enabled{true};
+
+    // The default, "UTC", means nobody has chosen a zone ("UTC0" chooses UTC).
+    bool timezone_configured() const { return !timezone.empty() && timezone != "UTC"; }
 };
 
 /// Serial line format for ESP32 `UartGpio` / RS232 (and any future UART-backed channel).

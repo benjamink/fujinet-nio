@@ -111,6 +111,21 @@ default `config_uri` comes from the build profile
 `flash:/boot/atari/autorun.atr`; other builds use `persist:/boot/autorun.img`.
 See [`distfiles/esp32-data/boot/README.md`](../distfiles/esp32-data/boot/README.md).
 
+### Provider: `clock`
+
+Created with `fujinet::diag::create_clock_diagnostic_provider(fuji)` on every
+platform. It shows the time and exposes `clock.timezone` in `fujinet.yaml`:
+
+- `clock.get` — `utc` and `local` (or `(not set)` before the first network
+  time), and the `timezone` in use
+- `clock.set timezone <tz>` — change the zone at once, for example
+  `clock.set timezone EST5EDT,M3.2.0,M11.1.0`
+- `clock.save` — write it into `fujinet.yaml`; it is applied at every start-up
+
+The boards take POSIX zone strings only: they have no zone database, so names
+like `America/New_York` are refused. `UTC`, the default, means no zone has been
+chosen; use `UTC0` to choose UTC.
+
 ### Provider: `trs80`
 
 Created with `fujinet::diag::create_trs80_loader_diagnostic_provider(fuji, sender, reason)`
