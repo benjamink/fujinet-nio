@@ -46,7 +46,9 @@ disk, `D:` with one. `C:CONFIG` (or `D:CONFIG`) starts the config app.
 The firmware picks this disk in MS-DOS mode, that is when the MS-DOS bootstrap
 has the serial line (`msdos.status` says `enabled: yes`; the TRS-80 loader is
 off), while `boot.mode` is `config` and `boot.config_uri` is still the generic
-default, `persist:/boot/autorun.img`, with no file there. A `boot.config_uri`
+default, `persist:/boot/autorun.img`, with no file there. It does so only when
+`flash:/boot/msdos/autorun.img` exists, so builds for other platforms keep
+their boot settings. A `boot.config_uri`
 set on the console or in `fujinet.yaml` wins, so does a disk at the generic
 path, and `boot.mode normal` mounts nothing. The choice is not saved:
 `boot.get` and `fujinet.yaml` keep the generic default, and the startup log
