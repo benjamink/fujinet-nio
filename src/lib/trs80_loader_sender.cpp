@@ -8,6 +8,17 @@ namespace {
 constexpr std::size_t kSniffMax = 64;
 }
 
+const char* Trs80LoaderSender::state_name(State s)
+{
+    switch (s) {
+    case State::Idle: return "idle";
+    case State::Probing: return "probing";
+    case State::Syncing: return "syncing";
+    case State::Sending: return "sending";
+    }
+    return "?";
+}
+
 Trs80LoaderSender::Trs80LoaderSender(Channel& inner, Trs80LoaderOptions opts, Clock now)
     : _inner(inner), _opts(std::move(opts)), _clock(std::move(now))
 {

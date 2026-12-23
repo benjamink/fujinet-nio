@@ -46,4 +46,14 @@ std::unique_ptr<Trs80LoaderSender> make_trs80_loader_sender(Channel& inner,
     return std::make_unique<Trs80LoaderSender>(inner, std::move(opts), std::move(now));
 }
 
+std::string trs80_loader_inactive_reason(const config::Trs80LoaderConfig& cfg, bool haveLine, bool cradleOwnsLine,
+                                         bool running)
+{
+    if (running) return {};
+    if (!cfg.enabled) return "trs80_loader.enabled is false";
+    if (!haveLine) return "this build has no FujiBus serial line";
+    if (cradleOwnsLine) return "the Palm cradle (hotsync.cradle) has the serial line";
+    return "cannot read the load module " + cfg.path;
+}
+
 } // namespace fujinet::io

@@ -22,6 +22,7 @@ Principal evergreen documents include:
 | `packet_link.md` | FujiBus packets over a byte stream (UART, TCP) from a bridge microcontroller |
 | `hotsync.md` | Palm HotSync service (NetSync), its settings, files and protocol stack |
 | `trs80_loader.md` | Starting a TRS-80 Model 4P from its ROM serial loader over the FujiBus serial line |
+| `msdos_bootstrap.md` | Putting files (FUJINET.SYS) onto a bare MS-DOS PC over the FujiBus serial line |
 | `amiga/amiga-floppy-channel.md` | Amiga floppy/Pico channel trade study |
 | `iec/README.md` | Commodore IEC bus: layers, the drive, the NIO packet channel, NetIEC, how to run it in VICE |
 | `atari/hsio.md` | Atari high-speed SIO: legacy behaviour and plan |

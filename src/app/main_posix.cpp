@@ -41,6 +41,7 @@
 #include "fujinet/platform/posix/udp_channel.h"
 #include "fujinet/platform/posix/wifi_link.h"
 #include "fujinet/core/version.h"
+#include "fujinet/io/msdos_bootstrap_setup.h"
 #include "fujinet/io/trs80_loader_setup.h"
 
 using namespace fujinet;
@@ -285,6 +286,8 @@ int main()
             fujinet::io::protocol::WireDeviceId::DiskService)));
     std::unique_ptr<fujinet::platform::posix::AtariNetSioIngress> atariNetSioIngress;
     std::unique_ptr<fujinet::io::Trs80LoaderSender> trs80Loader;
+    std::unique_ptr<fujinet::io::MsdosBootstrapSender> msdosBoot;
+    std::unique_ptr<fujinet::diag::IDiagnosticProvider> msdosBootDiag;
     std::unique_ptr<fujinet::io::IecDeviceSet> iecDevices;
     std::unique_ptr<fujinet::io::NetIecIngress> netIecIngress;
 #if defined(FN_BUILD_C64_NETIEC)
@@ -360,9 +363,39 @@ int main()
             [] { return std::chrono::steady_clock::now(); },
             [](std::chrono::microseconds d) { std::this_thread::sleep_for(d); });
     }
-    core::setup_transports(core, trs80Loader ? static_cast<io::Channel&>(*trs80Loader) : *channel, profile, &config,
-                           trs80Loader ? static_cast<io::IBusLineCoordinator*>(trs80Loader.get())
-                                       : (hotsync ? hotsync->bus_line_coordinator() : nullptr));
+    const bool cradleOwnsLine = hotsync && hotsync->bus_line_coordinator();
+    auto trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(
+        fujiConcrete, trs80Loader.get(),
+        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, true, cradleOwnsLine, trs80Loader != nullptr));
+    if (trs80Diag) {
+        diagRegistry.add_provider(*trs80Diag);
+    }
+    // MS-DOS serial bootstrap (msdos.bootstrap on the console): only where nothing else shares the line.
+    if (!trs80Loader && !cradleOwnsLine) {
+        msdosBoot = fujinet::io::make_msdos_bootstrap_sender(
+            *channel, config.msdosBootstrap, core.storageManager(), [] { return std::chrono::steady_clock::now(); });
+    }
+    // The boot mount above was set up before MS-DOS mode was known: in it a PC gets the utility disk
+    // unless boot.config_uri names another.
+    if (msdosBoot && diskDev) {
+        const auto boot = fujinet::io::msdos_effective_boot_config(config.boot, true, core.storageManager());
+        if (boot.configUri != config.boot.configUri) {
+            diskDev->configure_boot_mount(boot.configUri, boot.readOnly);
+            fujinet::apply_boot_mount(diskDev->disk_service(), core.storageManager(), boot, 0);
+        }
+    }
+    msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(
+        msdosBoot.get(), fujiConcrete,
+        fujinet::io::msdos_bootstrap_inactive_reason(trs80Loader != nullptr, cradleOwnsLine, msdosBoot != nullptr));
+    diagRegistry.add_provider(*msdosBootDiag);
+    io::Channel& busChannel = trs80Loader ? static_cast<io::Channel&>(*trs80Loader)
+                            : msdosBoot   ? static_cast<io::Channel&>(*msdosBoot)
+                                          : *channel;
+    io::IBusLineCoordinator* busCoordinator =
+        trs80Loader ? static_cast<io::IBusLineCoordinator*>(trs80Loader.get())
+        : msdosBoot ? static_cast<io::IBusLineCoordinator*>(msdosBoot.get())
+                    : (hotsync ? hotsync->bus_line_coordinator() : nullptr);
+    core::setup_transports(core, busChannel, profile, &config, busCoordinator);
 #endif
 
     const auto idleDelay = posix_idle_delay(profile);
@@ -377,6 +410,7 @@ int main()
         if (atariNetSioIngress) atariNetSioIngress->poll();
         if (netIecIngress) netIecIngress->poll();
         if (trs80Loader) trs80Loader->poll();
+        if (msdosBoot) msdosBoot->poll();
         core.tick();
 
         running = console.step(0);

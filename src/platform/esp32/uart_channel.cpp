@@ -8,6 +8,7 @@
 #include <algorithm>
 
 extern "C" {
+#include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_rom_sys.h"
 #include "soc/uart_struct.h"
@@ -201,6 +202,17 @@ bool UartChannel::apply_hw_parameters(const UartPins& uart_pins)
     if (err != ESP_OK) {
         FN_LOGE(TAG, "uart_set_pin failed: %d", err);
         return false;
+    }
+
+    // FujiNet is the DCE: assert DSR to the computer, as the legacy firmware
+    // does. A PC's BIOS and DOS COM driver receive nothing without it (COPY
+    // COM1 in the MS-DOS serial bootstrap, docs/msdos_bootstrap.md). The line
+    // driver inverts, so low on the pin is asserted on the DB9.
+    if (!_rx_only && pm.rs232.dsr >= 0) {
+        const auto dsr = static_cast<gpio_num_t>(pm.rs232.dsr);
+        gpio_reset_pin(dsr);
+        gpio_set_direction(dsr, GPIO_MODE_OUTPUT);
+        gpio_set_level(dsr, 0);
     }
 
     FN_LOGI(TAG,

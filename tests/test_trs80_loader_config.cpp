@@ -127,3 +127,114 @@ TEST_CASE("trs80 loader config: enabled_config_builds_sender_with_configured_idl
     now += 200ms; sender->poll();
     CHECK(sender->state() == io::Trs80LoaderSender::State::Probing);
 }
+
+#include "fujinet/diag/diagnostic_provider.h"
+#include "fujinet/io/devices/fuji_device.h"
+
+namespace {
+
+class SavingStore : public config::FujiConfigStore {
+public:
+    config::FujiConfig load() override { return saved; }
+    void save(const config::FujiConfig& cfg) override
+    {
+        saved = cfg;
+        ++saves;
+    }
+    config::FujiConfig saved;
+    int saves = 0;
+};
+
+diag::DiagResult trs80_cmd(diag::IDiagnosticProvider& p, std::vector<std::string> words)
+{
+    diag::DiagArgsView args;
+    for (const auto& w : words) args.argv.emplace_back(w);
+    return p.execute(args);
+}
+
+} // namespace
+
+TEST_CASE("trs80 loader config: trs80.get/set/save on the console")
+{
+    CHECK_FALSE(diag::create_trs80_loader_diagnostic_provider(nullptr));
+
+    auto store = std::make_unique<SavingStore>();
+    auto* storePtr = store.get();
+    io::FujiDevice fuji(nullptr, std::move(store));
+    fuji.config_mut().trs80Loader.enabled = true;
+    fuji.config_mut().trs80Loader.path = "flash:/boot/trs80/nioboot.cmd";
+    auto p = diag::create_trs80_loader_diagnostic_provider(&fuji);
+    REQUIRE(p);
+
+    std::vector<diag::DiagCommandSpec> specs;
+    p->list_commands(specs);
+    CHECK(specs.size() == 4);
+
+    auto res = trs80_cmd(*p, {"trs80.get"});
+    CHECK(res.text == "enabled: true\r\npath: flash:/boot/trs80/nioboot.cmd\r\nprobe_interval_ms: 100\r\n"
+                      "idle_seconds: 10\r\n");
+
+    CHECK(trs80_cmd(*p, {"trs80.set", "enabled"}).status == diag::DiagStatus::InvalidArgs);
+    CHECK(trs80_cmd(*p, {"trs80.set", "enabled", "maybe"}).status == diag::DiagStatus::InvalidArgs);
+    CHECK(trs80_cmd(*p, {"trs80.set", "idle_seconds", "0"}).status == diag::DiagStatus::InvalidArgs);
+    CHECK(trs80_cmd(*p, {"trs80.set", "nope", "1"}).status == diag::DiagStatus::InvalidArgs);
+
+    CHECK(trs80_cmd(*p, {"trs80.set", "enabled", "off"}).status == diag::DiagStatus::Ok);
+    CHECK(trs80_cmd(*p, {"trs80.set", "idle_seconds", "30"}).status == diag::DiagStatus::Ok);
+    CHECK(trs80_cmd(*p, {"trs80.set", "probe_interval_ms", "250"}).status == diag::DiagStatus::Ok);
+    CHECK(trs80_cmd(*p, {"trs80.set", "path", "sd0:/x.cmd"}).status == diag::DiagStatus::Ok);
+    CHECK_FALSE(fuji.config().trs80Loader.enabled);
+    CHECK(storePtr->saves == 0);
+
+    CHECK(trs80_cmd(*p, {"trs80.save"}).status == diag::DiagStatus::Ok);
+    CHECK(storePtr->saves == 1);
+    CHECK_FALSE(storePtr->saved.trs80Loader.enabled);
+    CHECK(storePtr->saved.trs80Loader.idleSeconds == 30);
+    CHECK(storePtr->saved.trs80Loader.probeIntervalMs == 250);
+    CHECK(storePtr->saved.trs80Loader.path == "sd0:/x.cmd");
+
+    io::FujiDevice noStore(nullptr, nullptr);
+    auto p2 = diag::create_trs80_loader_diagnostic_provider(&noStore);
+    CHECK(trs80_cmd(*p2, {"trs80.save"}).status == diag::DiagStatus::NotReady);
+}
+
+TEST_CASE("trs80 loader config: trs80.status shows whether the sender runs, and why not")
+{
+    io::FujiDevice fuji(nullptr, nullptr);
+    fuji.config_mut().trs80Loader.enabled = true;
+    fuji.config_mut().trs80Loader.path = "flash:/boot/trs80/nioboot.cmd";
+
+    QuietLine line;
+    io::Trs80LoaderOptions opts;
+    opts.module = {1, 2, 3};
+    io::Trs80LoaderSender sender(line, opts, [] { return std::chrono::steady_clock::time_point{}; });
+    auto running = diag::create_trs80_loader_diagnostic_provider(&fuji, &sender);
+    auto res = trs80_cmd(*running, {"trs80.status"});
+    CHECK(res.status == diag::DiagStatus::Ok);
+    CHECK(res.text == "enabled: yes\r\nstate: idle\r\nmodule: flash:/boot/trs80/nioboot.cmd (3 bytes)\r\n");
+
+    // Switched off in the settings: the sender runs until the restart.
+    trs80_cmd(*running, {"trs80.set", "enabled", "false"});
+    res = trs80_cmd(*running, {"trs80.status"});
+    CHECK(res.text.find("enabled: yes\r\n") == 0);
+    CHECK(res.text.find("after restart: trs80_loader.enabled is now false\r\n") != std::string::npos);
+
+    io::FujiDevice off(nullptr, nullptr);
+    const std::string why = io::trs80_loader_inactive_reason(off.config().trs80Loader, true, false, false);
+    CHECK(why == "trs80_loader.enabled is false");
+    auto idle = diag::create_trs80_loader_diagnostic_provider(&off, nullptr, why);
+    CHECK(trs80_cmd(*idle, {"trs80.status"}).text == "enabled: no\r\nreason: trs80_loader.enabled is false\r\n");
+}
+
+TEST_CASE("trs80 loader config: why the sender is not running")
+{
+    config::Trs80LoaderConfig cfg;
+    cfg.enabled = true;
+    cfg.path = "flash:/x.cmd";
+    CHECK(io::trs80_loader_inactive_reason(cfg, true, false, true).empty());
+    CHECK(io::trs80_loader_inactive_reason(cfg, false, false, false) == "this build has no FujiBus serial line");
+    CHECK(io::trs80_loader_inactive_reason(cfg, true, true, false).find("Palm cradle") != std::string::npos);
+    CHECK(io::trs80_loader_inactive_reason(cfg, true, false, false) == "cannot read the load module flash:/x.cmd");
+    cfg.enabled = false;
+    CHECK(io::trs80_loader_inactive_reason(cfg, true, true, false) == "trs80_loader.enabled is false");
+}

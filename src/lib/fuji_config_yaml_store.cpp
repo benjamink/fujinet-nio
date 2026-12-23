@@ -250,6 +250,17 @@ static void from_yaml(const YAML::Node& node, Trs80LoaderConfig& out)
     out.idleSeconds     = get_or<int>(node, "idle_seconds", out.idleSeconds);
 }
 
+static void from_yaml(const YAML::Node& node, MsdosBootstrapConfig& out)
+{
+    out.dir             = get_or<std::string>(node, "dir", out.dir);
+    out.batch           = get_or<std::string>(node, "batch", out.batch);
+    out.batchBaud       = get_or<int>(node, "batch_baud", out.batchBaud);
+    out.loadBaud        = get_or<int>(node, "load_baud", out.loadBaud);
+    out.charDelayMs     = get_or<int>(node, "char_delay_ms", out.charDelayMs);
+    out.preambleSeconds = get_or<int>(node, "preamble_seconds", out.preambleSeconds);
+    out.idleSeconds     = get_or<int>(node, "idle_seconds", out.idleSeconds);
+}
+
 static void from_yaml(const YAML::Node& node, VisorConfig& out)
 {
     auto parsed = out;
@@ -323,6 +334,10 @@ static void from_yaml(const YAML::Node& root, FujiConfig& cfg)
 
     if (auto n = root["hotsync"]) {
         from_yaml(n, cfg.hotsync);
+    }
+
+    if (auto n = root["msdos_bootstrap"]) {
+        from_yaml(n, cfg.msdosBootstrap);
     }
 }
 
@@ -441,6 +456,17 @@ static void to_yaml(YAML::Emitter& out, const FujiConfig& cfg, bool emitVisorDef
     out << YAML::Key << "path"              << YAML::Value << cfg.trs80Loader.path;
     out << YAML::Key << "probe_interval_ms" << YAML::Value << cfg.trs80Loader.probeIntervalMs;
     out << YAML::Key << "idle_seconds"      << YAML::Value << cfg.trs80Loader.idleSeconds;
+    out << YAML::EndMap;
+
+    // msdos_bootstrap:
+    out << YAML::Key << "msdos_bootstrap" << YAML::Value << YAML::BeginMap;
+    out << YAML::Key << "dir"              << YAML::Value << cfg.msdosBootstrap.dir;
+    out << YAML::Key << "batch"            << YAML::Value << cfg.msdosBootstrap.batch;
+    out << YAML::Key << "batch_baud"       << YAML::Value << cfg.msdosBootstrap.batchBaud;
+    out << YAML::Key << "load_baud"        << YAML::Value << cfg.msdosBootstrap.loadBaud;
+    out << YAML::Key << "char_delay_ms"    << YAML::Value << cfg.msdosBootstrap.charDelayMs;
+    out << YAML::Key << "preamble_seconds" << YAML::Value << cfg.msdosBootstrap.preambleSeconds;
+    out << YAML::Key << "idle_seconds"     << YAML::Value << cfg.msdosBootstrap.idleSeconds;
     out << YAML::EndMap;
 
     // hotsync:

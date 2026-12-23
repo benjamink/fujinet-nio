@@ -38,6 +38,8 @@ CMakeFiles/
 /distfiles/boot/**/*.d64
 /distfiles/esp32-data/boot/**/*.atr
 /distfiles/esp32-data/boot/**/*.img
+# MS-DOS serial bootstrap files: scripts/build.sh msdos-bootstrap-files in the workspace
+/distfiles/esp32-data/boot/msdos/bootstrap/
 /distfiles/esp32-data/boot/**/*.ssd
 /distfiles/esp32-data/boot/**/*.adf
 /distfiles/esp32-data/boot/**/*.d64

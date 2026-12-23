@@ -42,6 +42,7 @@ extern "C" {
 #include "fujinet/diag/diagnostic_registry.h"
 #include "fujinet/fs/boot_mount.h"
 #include "fujinet/hotsync/hotsync_init.h"
+#include "fujinet/io/msdos_bootstrap_setup.h"
 #include "fujinet/io/trs80_loader_setup.h"
 #include "esp_rom_sys.h"
 
@@ -224,8 +225,10 @@ extern "C" void fujinet_core_task(void* arg)
     auto modemDiag = fujinet::diag::create_modem_diagnostic_provider(core);
     auto appStoreDiag = fujinet::diag::create_app_store_diagnostic_provider(core);
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> uartChannelDiag;
+    std::unique_ptr<fujinet::diag::IDiagnosticProvider> msdosBootDiag;
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> packetLinkDiag;
     std::unique_ptr<fujinet::diag::IDiagnosticProvider> bootDiag;
+    std::unique_ptr<fujinet::diag::IDiagnosticProvider> trs80Diag;
     diagRegistry.add_provider(*coreDiag);
     diagRegistry.add_provider(*netDiag);
     diagRegistry.add_provider(*diskDiag);
@@ -365,17 +368,42 @@ extern "C" void fujinet_core_task(void* arg)
         }
     }
 
+    // MS-DOS serial bootstrap (msdos.bootstrap on the console): only where nothing else shares the line.
+    const bool cradleOwnsLine = hotsync && hotsync->bus_line_coordinator();
+    std::unique_ptr<fujinet::io::MsdosBootstrapSender> msdosBoot;
     if (channel) {
-        core::setup_transports(core, trs80Loader ? static_cast<fujinet::io::Channel&>(*trs80Loader) : *channel,
-                               profile, &config,
-                               trs80Loader ? static_cast<fujinet::io::IBusLineCoordinator*>(trs80Loader.get())
-                                           : (hotsync ? hotsync->bus_line_coordinator() : nullptr));
+        if (!trs80Loader && !cradleOwnsLine) {
+            msdosBoot = fujinet::io::make_msdos_bootstrap_sender(
+                *channel, config.msdosBootstrap, core.storageManager(),
+                [] { return std::chrono::steady_clock::now(); });
+        }
+        msdosBootDiag = fujinet::diag::create_msdos_bootstrap_diagnostic_provider(
+            msdosBoot.get(), services.fuji,
+            fujinet::io::msdos_bootstrap_inactive_reason(trs80Loader != nullptr, cradleOwnsLine,
+                                                         msdosBoot != nullptr));
+        diagRegistry.add_provider(*msdosBootDiag);
+    }
+
+    if (channel) {
+        fujinet::io::Channel& busChannel = trs80Loader ? static_cast<fujinet::io::Channel&>(*trs80Loader)
+                                         : msdosBoot   ? static_cast<fujinet::io::Channel&>(*msdosBoot)
+                                                       : *channel;
+        fujinet::io::IBusLineCoordinator* busCoordinator =
+            trs80Loader ? static_cast<fujinet::io::IBusLineCoordinator*>(trs80Loader.get())
+            : msdosBoot ? static_cast<fujinet::io::IBusLineCoordinator*>(msdosBoot.get())
+                        : (hotsync ? hotsync->bus_line_coordinator() : nullptr);
+        core::setup_transports(core, busChannel, profile, &config, busCoordinator);
         FN_ELOG("transport initialized");
     }
 
     // Not tied to a Channel: the Atari SIO profile has none, and still needs boot.* on the console.
     bootDiag = fujinet::diag::create_boot_diagnostic_provider(services.fuji);
     if (bootDiag) diagRegistry.add_provider(*bootDiag);
+    trs80Diag = fujinet::diag::create_trs80_loader_diagnostic_provider(
+        services.fuji, trs80Loader.get(),
+        fujinet::io::trs80_loader_inactive_reason(config.trs80Loader, channel != nullptr, cradleOwnsLine,
+                                                  trs80Loader != nullptr));
+    if (trs80Diag) diagRegistry.add_provider(*trs80Diag);
 
     // If we load config at this point to find out if the services should be enabled or not, it adds 80ms before the main loop starts
     fujinet::core::register_host_service(core);
@@ -395,14 +423,17 @@ extern "C" void fujinet_core_task(void* arg)
             core.deviceManager().getDevice(diskDeviceId));
         if (diskDev) {
             constexpr std::size_t activeBootDiskUnit = 0;
-            if (config.boot.mode == fujinet::config::BootMode::Config) {
-                diskDev->configure_boot_mount(config.boot.configUri, config.boot.readOnly);
+            // In MS-DOS mode a PC gets the utility disk unless boot.config_uri names another.
+            const auto boot = fujinet::io::msdos_effective_boot_config(config.boot, msdosBoot != nullptr,
+                                                                      core.storageManager());
+            if (boot.mode == fujinet::config::BootMode::Config) {
+                diskDev->configure_boot_mount(boot.configUri, boot.readOnly);
             }
             diskDev->restore_runtime_mounts();
             std::size_t bootApplied = fujinet::apply_boot_mount(
                     diskDev->disk_service(),
                     core.storageManager(),
-                    config.boot,
+                    boot,
                     activeBootDiskUnit);
             if (bootApplied) {
             }
@@ -462,6 +493,7 @@ extern "C" void fujinet_core_task(void* arg)
         if (atariSioIngress) atariSioIngress->poll();
 #endif
         if (trs80Loader) trs80Loader->poll();
+        if (msdosBoot) msdosBoot->poll();
         core.tick();
 
         // start phase-1 services after a small delay

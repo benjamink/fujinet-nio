@@ -157,6 +157,8 @@ set(FUJINET_NIO_SOURCES
         src/lib/diagnostic_core_provider.cpp
         src/lib/diagnostic_disk_provider.cpp
         src/lib/diagnostic_modem_provider.cpp
+        src/lib/diagnostic_msdos_bootstrap_provider.cpp
+        src/lib/diagnostic_trs80_loader_provider.cpp
         src/lib/diagnostic_network_provider.cpp
         src/lib/diagnostic_parse.cpp
         src/lib/diagnostic_registry.cpp
@@ -199,6 +201,8 @@ set(FUJINET_NIO_SOURCES
         src/lib/image/output_format.cpp
         src/lib/image/stb_image_impl.cpp
         src/lib/image_content_translator.cpp
+        src/lib/msdos_bootstrap_sender.cpp
+        src/lib/msdos_bootstrap_setup.cpp
         src/lib/iec_bus.cpp
         src/lib/iec_device_set.cpp
         src/lib/iec_drive_frontend.cpp
