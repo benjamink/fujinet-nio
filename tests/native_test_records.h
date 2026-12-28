@@ -9,6 +9,7 @@
 #include "fujinet/io/protocol/wire_device_ids.h"
 #include "fujinet/platform/posix/fs_factory.h"
 
+#include <cstdlib>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -244,8 +245,19 @@ public:
             if (ec) return false;
         }
         _directory = directory;
+        // The runner writes to a file, not a pipe: it logs every request, nothing
+        // reads while a test waits for a reply, and a full pipe would stall it (a
+        // Linux pipe can be as small as 8 KB). One descriptor writes, one reads.
+        char log[] = "/tmp/fujinet-nio-runner-XXXXXX";
         int fds[2];
-        if (::pipe(fds) != 0) {
+        fds[1] = ::mkstemp(log);
+        if (fds[1] < 0) {
+            return false;
+        }
+        fds[0] = ::open(log, O_RDONLY);
+        ::unlink(log);
+        if (fds[0] < 0) {
+            ::close(fds[1]);
             return false;
         }
         const pid_t pid = ::fork();
@@ -269,11 +281,6 @@ public:
         ::close(fds[1]);
         _pid = pid;
         _stdout = fds[0];
-        const int flags = ::fcntl(_stdout, F_GETFL, 0);
-        if (flags < 0 || ::fcntl(_stdout, F_SETFL, flags | O_NONBLOCK) < 0) {
-            terminate();
-            return false;
-        }
         return true;
     }
 
