@@ -49,8 +49,12 @@ struct LocalTime {
 // Returns true if the timezone was set successfully.
 bool set_timezone(const char* posix_tz);
 
-// Get the current system timezone string.
+// Get the current system timezone string. "UTC" when no zone has been set.
 std::string get_timezone();
+
+// True for "UTC", "GMT" and strings that start like a POSIX zone: a name of three or more letters (or <...>) and an
+// offset. Platforms without a zone database read anything else, such as "America/New_York", as UTC.
+bool is_posix_timezone(const char* tz);
 
 // Validate a timezone string. Returns true if valid.
 bool validate_timezone(const char* posix_tz);

@@ -115,7 +115,8 @@ int main()
     auto netDiag=diag::create_network_diagnostic_provider(core,wifiContext);
     auto diskDiag=diag::create_disk_diagnostic_provider(core);
     auto appDiag=diag::create_app_store_diagnostic_provider(core);
-    diagnostics.add_provider(*coreDiag); diagnostics.add_provider(*netDiag);
+    auto clockDiag=diag::create_clock_diagnostic_provider(fujiConcrete);
+    diagnostics.add_provider(*coreDiag); diagnostics.add_provider(*netDiag); diagnostics.add_provider(*clockDiag);
     auto picoMem=platform::pico::create_memory_diagnostic_provider();
     diagnostics.add_provider(*diskDiag); diagnostics.add_provider(*appDiag); diagnostics.add_provider(*picoMem);
     auto consoleTransport=console::create_default_console_transport();

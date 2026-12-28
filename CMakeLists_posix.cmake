@@ -154,6 +154,7 @@ set(FUJINET_NIO_SOURCES
         src/lib/diagnostic_app_store_provider.cpp
         src/lib/diagnostic_atari_sio_provider.cpp
         src/lib/diagnostic_boot_provider.cpp
+        src/lib/diagnostic_clock_provider.cpp
         src/lib/diagnostic_core_provider.cpp
         src/lib/diagnostic_disk_provider.cpp
         src/lib/diagnostic_modem_provider.cpp

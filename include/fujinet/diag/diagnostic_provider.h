@@ -91,6 +91,9 @@ std::unique_ptr<IDiagnosticProvider> create_msdos_bootstrap_diagnostic_provider(
     ::fujinet::io::FujiDevice* fuji,
     std::string inactiveReason = {});
 
+// clock.get / set / save: the time, and clock.timezone in fujinet.yaml (`fuji` may be null).
+std::unique_ptr<IDiagnosticProvider> create_clock_diagnostic_provider(::fujinet::io::FujiDevice* fuji);
+
 // ESP32 UartChannel: inspect/change host UART (FujiBus) settings. Returns nullptr on POSIX or non-UART channel.
 // Also found beneath a packet link.
 std::unique_ptr<IDiagnosticProvider> create_uart_channel_diagnostic_provider(
