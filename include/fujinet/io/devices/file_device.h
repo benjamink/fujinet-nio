@@ -70,6 +70,9 @@ private:
     IOResponse handle_resolve_path(const IORequest& request);
     IOResponse handle_make_directory(const IORequest& request);
     IOResponse handle_copy_file(const IORequest& request);
+    IOResponse handle_delete_path(const IORequest& request);
+    IOResponse handle_rename_path(const IORequest& request);
+    void release_held_files();
     StatusCode copy_open(std::uint32_t offset);
     StatusCode copy_step(std::uint32_t maxBytes, bool& done);
     void copy_discard();

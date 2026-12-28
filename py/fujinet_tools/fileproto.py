@@ -29,12 +29,18 @@ CMD_MAKE_DIRECTORY = 0x06
 CMD_MKDIR = CMD_MAKE_DIRECTORY  # backward-compatible alias
 CMD_LIST_PAGES = 0x07
 CMD_COPY = 0x08
+CMD_DELETE = 0x09
+CMD_RENAME = 0x0A
 
 # CopyFile request / response flags (matches file_commands.h copy_file)
 COPY_FLAG_OVERWRITE = 0x01
 COPY_FLAG_ABORT = 0x02
 COPY_RESP_DONE = 0x01
 COPY_RESP_EXISTS = 0x02
+
+# DeletePath request / RenamePath response flags (matches file_commands.h)
+DELETE_FLAG_DIRECTORY = 0x01
+RENAME_RESP_EXISTS = 0x01
 
 # ListPages listFlags / response flags / entry flags (matches file_commands.h list_pages)
 PAGES_FLAG_SORT_BY_NAME = 0x01
@@ -241,6 +247,32 @@ def build_copy_req(
         + u16le(max_bytes)
         + bytes([flags])
     )
+
+
+def build_delete_req(uri: str, *, directory: bool = False) -> bytes:
+    """Build a DeletePath (0x09) request for a file, or for an empty directory."""
+    return build_uri_request(uri) + bytes([DELETE_FLAG_DIRECTORY if directory else 0])
+
+
+def parse_delete_resp(payload: bytes) -> None:
+    off = _check_version(payload, 0)
+    _flags, off = read_u8(payload, off)
+    _reserved, off = read_u16le(payload, off)
+
+
+def build_rename_req(uri: str, dest: str) -> bytes:
+    """Build a RenamePath (0x0A) request; both are full URIs on one filesystem."""
+    if not dest:
+        raise ValueError("dest must not be empty")
+    return build_uri_request(uri) + _lp_u16(dest)
+
+
+def parse_rename_resp(payload: bytes) -> bool:
+    """True when renamed, False when the destination exists (nothing was changed)."""
+    off = _check_version(payload, 0)
+    flags, off = read_u8(payload, off)
+    _reserved, off = read_u16le(payload, off)
+    return not flags & RENAME_RESP_EXISTS
 
 
 def parse_mkdir_resp(payload: bytes) -> None:

@@ -142,6 +142,10 @@ IOResponse FileDevice::handle(const IORequest& request)
             return handle_make_directory(request);
         case protocol::FileCommand::CopyFile:
             return handle_copy_file(request);
+        case protocol::FileCommand::DeletePath:
+            return handle_delete_path(request);
+        case protocol::FileCommand::RenamePath:
+            return handle_rename_path(request);
         default:
             return make_base_response(request, StatusCode::Unsupported);
     }
@@ -1025,7 +1029,7 @@ IOResponse FileDevice::handle_make_directory(const IORequest& request)
 // Two spellings of one file compare equal: ASCII case (FAT and some servers ignore it), repeated
 // slashes and TNFS's default port. Opening the destination empties it, so taking two different
 // files for one only refuses a copy, while missing that they are one would destroy the file.
-static std::string copy_identity(const std::string& path)
+static std::string path_identity(const std::string& path)
 {
     std::string key;
     key.reserve(path.size());
@@ -1181,7 +1185,7 @@ IOResponse FileDevice::handle_copy_file(const IORequest& request)
     auto [srcFs, srcPath] = _storage.resolveUri(srcCanonical);
     auto [dstFs, dstPath] = _storage.resolveUri(dstCanonical);
     if (!srcFs || !dstFs) return fail(StatusCode::DeviceNotFound);
-    if (srcFs == dstFs && copy_identity(srcPath) == copy_identity(dstPath)) {
+    if (srcFs == dstFs && path_identity(srcPath) == path_identity(dstPath)) {
         return fail(StatusCode::InvalidRequest);
     }
 
@@ -1253,6 +1257,144 @@ IOResponse FileDevice::handle_copy_file(const IORequest& request)
     fileproto::write_u32le(out, next);
     fileproto::write_u32le(out, total);
     resp.payload.assign(out.begin(), out.end());
+    return resp;
+}
+
+// --------------------
+// DeletePath (0x09), RenamePath (0x0A)
+// --------------------
+
+// Close what is held between requests: a file about to go or change its name may be one of
+// them. A copy in progress opens its files again at its next step.
+void FileDevice::release_held_files()
+{
+    _heldRead = HeldRead{};
+    _copy.in.reset();
+    _copy.out.reset();
+}
+
+// `path` without the slashes that end a directory's name; empty when it names no entry of a
+// filesystem but its root, or a network path's authority.
+static std::string entry_path(std::string path)
+{
+    while (!path.empty() && path.back() == '/') path.pop_back();
+    const auto scheme = path.find("://");
+    if (path.find('/', scheme == std::string::npos ? 0 : scheme + 3) == std::string::npos) {
+        path.clear();
+    }
+    return path;
+}
+
+// Whether `path`, spelled exactly so, is in its directory's listing.
+static bool listed_exactly(IFileSystem& fs, const std::string& path)
+{
+    const auto slash = path.find_last_of('/');
+    const std::string name = path.substr(slash + 1);
+    std::vector<FileInfo> entries;
+    if (!fs.listDirectory(path.substr(0, slash + 1), entries)) return true; // cannot tell: refuse
+    return std::any_of(entries.begin(), entries.end(), [&](const FileInfo& e) {
+        const auto at = e.path.find_last_of('/');
+        return e.path.compare(at == std::string::npos ? 0 : at + 1, std::string::npos, name) == 0;
+    });
+}
+
+// Response: u8 version, u8 flags, u16 reserved
+static void write_flags_response(IOResponse& resp, std::uint8_t flags)
+{
+    resp.payload = {FILEPROTO_VERSION, flags, 0, 0};
+}
+
+IOResponse FileDevice::handle_delete_path(const IORequest& request)
+{
+    auto resp = make_success_response(request);
+    auto fail = [&](StatusCode status) {
+        resp.status = status;
+        return resp;
+    };
+
+    Reader r(request.payload.data(), request.payload.size());
+    CommonPrefix p{};
+    std::uint8_t flags = 0;
+    if (!parse_common_prefix(r, p) || !r.read_u8(flags)) {
+        return fail(StatusCode::InvalidRequest);
+    }
+
+    HostState hostState(_storage);
+    std::string canonical;
+    if (!hostState.resolve_target(p.uri, canonical, nullptr)) return fail(StatusCode::DeviceNotFound);
+    auto [fs, resolvedPath] = _storage.resolveUri(canonical);
+    if (!fs) return fail(StatusCode::DeviceNotFound);
+
+    const std::string path = entry_path(resolvedPath);
+    if (path.empty()) return fail(StatusCode::InvalidRequest);
+
+    // C's remove(), beneath removeFile(), also takes an empty directory on some systems, so the
+    // kind is checked here.
+    const bool directory = (flags & protocol::delete_path::kFlagDirectory) != 0;
+    FileInfo info{};
+    if (!fs->stat(path, info)) return fail(StatusCode::IOError);
+    if (info.isDirectory != directory) return fail(StatusCode::InvalidRequest);
+
+    release_held_files();
+    if (!(directory ? fs->removeDirectory(path) : fs->removeFile(path))) {
+        return fail(StatusCode::IOError);
+    }
+    _dirCache.clear();
+    write_flags_response(resp, 0);
+    return resp;
+}
+
+IOResponse FileDevice::handle_rename_path(const IORequest& request)
+{
+    auto resp = make_success_response(request);
+    auto fail = [&](StatusCode status) {
+        resp.status = status;
+        return resp;
+    };
+
+    Reader r(request.payload.data(), request.payload.size());
+    CommonPrefix from{};
+    std::uint16_t toLen = 0;
+    const std::uint8_t* toPtr = nullptr;
+    if (!parse_common_prefix(r, from) || !r.read_u16le(toLen) || toLen == 0 ||
+        !r.read_bytes(toPtr, toLen)) {
+        return fail(StatusCode::InvalidRequest);
+    }
+    const std::string_view to(reinterpret_cast<const char*>(toPtr), toLen);
+
+    HostState hostState(_storage);
+    std::string fromCanonical;
+    std::string toCanonical;
+    if (!hostState.resolve_target(from.uri, fromCanonical, nullptr) ||
+        !hostState.resolve_target(to, toCanonical, nullptr)) {
+        return fail(StatusCode::DeviceNotFound);
+    }
+    auto [fromFs, fromResolved] = _storage.resolveUri(fromCanonical);
+    auto [toFs, toResolved] = _storage.resolveUri(toCanonical);
+    if (!fromFs || !toFs) return fail(StatusCode::DeviceNotFound);
+
+    const std::string fromPath = entry_path(fromResolved);
+    const std::string toPath = entry_path(toResolved);
+    if (fromFs != toFs || fromPath.empty() || toPath.empty()) {
+        return fail(StatusCode::InvalidRequest);
+    }
+
+    FileInfo info{};
+    if (!fromFs->stat(fromPath, info)) return fail(StatusCode::IOError);
+
+    // POSIX would replace the destination without a word. A change of case only is no clash
+    // where the filesystem ignores case, though the new name is then found: the listing tells.
+    FileInfo there{};
+    if (fromFs->stat(toPath, there) &&
+        (path_identity(fromPath) != path_identity(toPath) || listed_exactly(*fromFs, toPath))) {
+        write_flags_response(resp, protocol::rename_path::kResponseFlagExists);
+        return resp;
+    }
+
+    release_held_files();
+    if (!fromFs->rename(fromPath, toPath)) return fail(StatusCode::IOError);
+    _dirCache.clear();
+    write_flags_response(resp, 0);
     return resp;
 }
 

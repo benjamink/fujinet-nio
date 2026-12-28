@@ -59,6 +59,8 @@ COMMAND_NAMES: dict[int, dict[int, str]] = {
         fp.CMD_WRITE: "WriteFile",
         fp.CMD_MAKE_DIRECTORY: "MakeDirectory",
         fp.CMD_COPY: "CopyFile",
+        fp.CMD_DELETE: "DeletePath",
+        fp.CMD_RENAME: "RenamePath",
     },
     ap.APPSTORE_DEVICE_ID: {
         ap.CMD_STAT: "Stat",
