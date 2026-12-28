@@ -71,6 +71,8 @@ Command IDs (initial set):
 | `MakeDirectory` | `0x06` | Create a directory |
 | `ListPages`     | `0x07` | Enumerate a directory in fixed-size pages, with a total (for small clients) |
 | `CopyFile`      | `0x08` | Copy a file from one URI to another inside the device, a step at a time |
+| `DeletePath`    | `0x09` | Remove a file or an empty directory |
+| `RenamePath`    | `0x0A` | Rename or move a file or directory within one filesystem |
 
 (IDs are intentionally compact to allow use by 8-bit transports.)
 
@@ -534,6 +536,77 @@ Notes:
 - Paths that differ only in ASCII case count as the same file, because FAT and some servers treat
   them so and opening the destination empties it.
 - Finishing or aborting a copy drops the device's cached directory listings.
+
+---
+
+## Command: DeletePath (0x09)
+
+Removes one file, or one empty directory.
+
+### Request
+
+```
+[Common Request Prefix]
+u8   deleteFlags        // bit0=the path is a directory
+```
+
+### Response
+
+```
+u8   version            // = 1
+u8   flags              // = 0
+u16  reserved           // = 0
+```
+
+### Status codes
+
+- `Ok`: removed
+- `InvalidRequest`: malformed; the path is a filesystem's root; or it is a directory and bit0 is
+  clear, or a file and bit0 is set
+- `DeviceNotFound`: filesystem not found
+- `IOError`: the path does not exist, the directory is not empty, or the filesystem refused
+  (HTTP is read-only)
+- `Unsupported`: firmware without the command
+
+Notes:
+- Nothing is removed recursively. A host that wants a tree gone lists it and works upwards.
+- After a lost response, `Stat` tells whether the path is gone.
+
+---
+
+## Command: RenamePath (0x0A)
+
+Gives a file or directory a new name, in the same directory or another one of the same
+filesystem. No data is copied; to move between filesystems use `CopyFile`, then `DeletePath`.
+
+### Request
+
+```
+[Common Request Prefix]     // the present name
+u16  destLen                // LE
+u8[] dest                   // full URI of the new name
+```
+
+### Response
+
+```
+u8   version            // = 1
+u8   flags              // bit0=destination exists (nothing was renamed)
+u16  reserved           // = 0
+```
+
+### Status codes
+
+- `Ok`: renamed, or the destination exists
+- `InvalidRequest`: malformed; the two are on different filesystems; or either is a root
+- `DeviceNotFound`: a filesystem was not found
+- `IOError`: the source does not exist, or the filesystem refused (two TNFS servers, a read-only
+  filesystem, a directory moved into itself)
+- `Unsupported`: firmware without the command
+
+Notes:
+- An existing destination is never replaced. Delete it first.
+- A change of case only (`a.txt` to `A.TXT`) works on filesystems that ignore case.
 
 ---
 

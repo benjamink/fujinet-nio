@@ -1465,6 +1465,10 @@ enum class FileCommand : std::uint8_t {
     WriteFile      = 0x04,
     ResolvePath    = 0x05,
     MakeDirectory  = 0x06,
+    ListPages      = 0x07,
+    CopyFile       = 0x08,
+    DeletePath     = 0x09,
+    RenamePath     = 0x0A,
 };
 ```
 

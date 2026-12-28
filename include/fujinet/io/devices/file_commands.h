@@ -12,6 +12,8 @@ enum class FileCommand : std::uint8_t {
     MakeDirectory = 0x06,
     ListPages     = 0x07,
     CopyFile      = 0x08,
+    DeletePath    = 0x09,
+    RenamePath    = 0x0A,
 };
 
 // ListDirectory (0x02) request: after startIndex and maxPayloadBytes (u16le each), an
@@ -55,6 +57,16 @@ inline constexpr std::uint8_t kFlagAbort          = 0x02U; // request: give up, 
 inline constexpr std::uint8_t kResponseFlagDone   = 0x01U; // response: the whole file is copied
 inline constexpr std::uint8_t kResponseFlagExists = 0x02U; // response: destination exists, nothing copied
 } // namespace copy_file
+
+// DeletePath (0x09): remove a file, or an empty directory. See docs/file_device_protocol.md.
+namespace delete_path {
+inline constexpr std::uint8_t kFlagDirectory = 0x01U; // request: the path is a directory
+} // namespace delete_path
+
+// RenamePath (0x0A): rename or move within one filesystem. See docs/file_device_protocol.md.
+namespace rename_path {
+inline constexpr std::uint8_t kResponseFlagExists = 0x01U; // response: destination exists, nothing renamed
+} // namespace rename_path
 
 inline FileCommand to_file_command(std::uint16_t raw)
 {

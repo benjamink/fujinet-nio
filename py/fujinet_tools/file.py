@@ -554,6 +554,45 @@ def cmd_copy(args) -> int:
             return 130
 
 
+def _send_path_cmd(args, command: int, payload: bytes, cmd_txt: str) -> tuple[int, bytes]:
+    """Send one request. Returns (exit code, reply payload)."""
+    with open_serial(args.port, args.baud, timeout_s=0.01) as ser:
+        bus = FujiBusSession().attach(ser, debug=args.debug)
+        pkt = bus.send_command_expect(
+            device=fp.FILE_DEVICE_ID,
+            command=command,
+            payload=payload,
+            expect_device=fp.FILE_DEVICE_ID,
+            expect_command=command,
+            timeout=args.timeout,
+            cmd_txt=cmd_txt,
+        )
+    if pkt is None:
+        print("No response", file=sys.stderr)
+        return 2, b""
+    if not status_ok(pkt):
+        print(f"Device status={pkt.params[0] if pkt.params else '??'}", file=sys.stderr)
+        return 1, b""
+    return 0, pkt.payload
+
+
+def cmd_delete(args) -> int:
+    req = fp.build_delete_req(_parse_uri(args.uri), directory=args.dir)
+    rc, payload = _send_path_cmd(args, fp.CMD_DELETE, req, "DELETE")
+    if rc == 0:
+        fp.parse_delete_resp(payload)
+    return rc
+
+
+def cmd_rename(args) -> int:
+    req = fp.build_rename_req(_parse_uri(args.uri), _parse_uri(args.dest))
+    rc, payload = _send_path_cmd(args, fp.CMD_RENAME, req, "RENAME")
+    if rc == 0 and not fp.parse_rename_resp(payload):
+        print("Destination exists", file=sys.stderr)
+        return 1
+    return rc
+
+
 def cmd_appstore_stat(args) -> int:
     req = ap.build_stat_req(args.namespace, args.key)
     with open_serial(args.port, args.baud, timeout_s=0.01) as ser:
@@ -845,6 +884,16 @@ def register_subcommands(subparsers) -> None:
     pcp.add_argument("src", help="URI of the file (e.g., tnfs://host/file.atr)")
     pcp.add_argument("dest", help="URI of the new file, or of a folder when it ends in /")
     pcp.set_defaults(fn=cmd_copy)
+
+    pdl = subparsers.add_parser("delete", help="Delete a file, or an empty directory")
+    pdl.add_argument("--dir", action="store_true", help="The URI is a directory (it must be empty)")
+    pdl.add_argument("uri", help="URI to delete (e.g., sd0:/old.atr)")
+    pdl.set_defaults(fn=cmd_delete)
+
+    prn = subparsers.add_parser("rename", help="Rename or move a file or directory within one filesystem")
+    prn.add_argument("uri", help="URI of the file or directory")
+    prn.add_argument("dest", help="URI with its new name, on the same filesystem")
+    prn.set_defaults(fn=cmd_rename)
 
     pas = subparsers.add_parser("appstore", help="Application storage commands")
     appsub = pas.add_subparsers(dest="appstore_cmd", required=True)
