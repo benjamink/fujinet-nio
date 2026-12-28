@@ -148,6 +148,30 @@ TEST_CASE("Mounted image: found whatever the case, the filesystem and the number
     CHECK(rig.remove("sd0:/b.img") == StatusCode::DeviceBusy);
 }
 
+TEST_CASE("Mounted image: WriteFile neither empties nor patches it until it is unmounted")
+{
+    Rig rig;
+    auto write = [&](std::string_view uri, std::uint8_t offset, Bytes data) {
+        Bytes p{1};
+        put_text(p, uri);
+        p.insert(p.end(), {offset, 0, 0, 0, static_cast<std::uint8_t>(data.size()), 0});
+        p.insert(p.end(), data.begin(), data.end());
+        return rig.send(FileCommand::WriteFile, p).status;
+    };
+    REQUIRE(rig.mount(0) == DiskError::None);
+    CHECK(write("sd0:/games/a.img", 0, {}) == StatusCode::DeviceBusy); // how a client empties a file
+    CHECK(write("sd0:/games/A.IMG", 0, {1}) == StatusCode::DeviceBusy);
+    CHECK(write("sd0:/games/a.img", 16, {1, 2}) == StatusCode::DeviceBusy);
+    CHECK(rig.sd->file_bytes("/games/a.img") == rig.image);
+    CHECK(write("sd0:/b.img", 16, {1, 2}) == StatusCode::Ok); // another file
+
+    REQUIRE(rig.disks.disk_service().unmount(0).ok());
+    CHECK(write("sd0:/games/a.img", 16, {1, 2}) == StatusCode::Ok);
+    CHECK(rig.sd->file_bytes("/games/a.img")[16] == 1);
+    CHECK(write("sd0:/games/a.img", 0, {}) == StatusCode::Ok);
+    CHECK(rig.sd->file_bytes("/games/a.img").empty());
+}
+
 TEST_CASE("Mounted image: a copy may read it but not replace it")
 {
     Rig rig;

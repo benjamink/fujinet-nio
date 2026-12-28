@@ -416,6 +416,7 @@ u16  writtenLen         // LE; actual bytes written
 - `Ok`: data written (`writtenLen` may be < requested if backend limits)
 - `InvalidRequest`: malformed payload or missing bytes
 - `DeviceNotFound`: filesystem name not found
+- `DeviceBusy`: the file is a mounted disk image; nothing was written
 - `IOError`: open/write/seek failed
 
 Notes:
@@ -615,9 +616,9 @@ Notes:
 
 ## Mounted disk images
 
-`CopyFile`, `DeletePath` and `RenamePath` answer `DeviceBusy` rather than replace, remove or rename
-a file that a DiskDevice slot has open. Unmount it, then repeat the request; waiting does not help.
-Reading a mounted image, or copying from it, is allowed. Paths are compared without regard to ASCII
+`WriteFile`, `CopyFile`, `DeletePath` and `RenamePath` answer `DeviceBusy` rather than write, replace,
+remove or rename a file that a DiskDevice slot has open. Unmount it, then repeat the request; waiting
+does not help. Reading a mounted image, or copying from it, is allowed. Paths are compared without regard to ASCII
 case, as for `CopyFile`. A lazy mount that has not been used yet has no file open, so it does not count.
 
 ---

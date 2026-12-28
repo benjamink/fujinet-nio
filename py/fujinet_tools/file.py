@@ -464,10 +464,7 @@ def cmd_write(args) -> int:
 
             # FujiBus convention: status is param[0] on responses
             if not status_ok(pkt):
-                print(
-                    f"Device status={pkt.params[0] if pkt.params else '??'}",
-                    file=sys.stderr,
-                )
+                _print_path_error(pkt)
                 return 1
 
             wr = fp.parse_write_resp(pkt.payload)
@@ -502,7 +499,7 @@ def cmd_write(args) -> int:
 
 
 def _print_path_error(pkt) -> None:
-    """Why CopyFile, DeletePath or RenamePath failed."""
+    """Why WriteFile, CopyFile, DeletePath or RenamePath failed."""
     code = pkt.params[0] if pkt.params else None
     text = "??" if code is None else format_status(code)
     if code == STATUS_DEVICE_BUSY:

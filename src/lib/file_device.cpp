@@ -918,6 +918,11 @@ IOResponse FileDevice::handle_write_file(const IORequest& request)
         return resp;
     }
 
+    if (_storage.isPathHeld(*fs, resolvedPath)) {
+        resp.status = StatusCode::DeviceBusy;
+        return resp;
+    }
+
     // A file held open for reading could be this one, with blocks cached from before the write.
     _heldRead = HeldRead{};
 

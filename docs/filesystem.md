@@ -251,8 +251,8 @@ bool isPathHeld(const IFileSystem& fs, const std::string& path, const PathHold* 
 ```
 
 `DiskService` holds each mounted image. FatFs is built without file locking and can corrupt the
-volume when an open file is removed or renamed, so code that removes, renames or replaces a file a
-user names asks `isPathHeld()` first. It is also true for a directory with a held file beneath it.
+volume when an open file is removed or renamed, so code that writes, removes, renames or replaces a
+file a user names asks `isPathHeld()` first. It is also true for a directory with a held file beneath it.
 
 ### 5.1 Default Persistent Filesystem
 

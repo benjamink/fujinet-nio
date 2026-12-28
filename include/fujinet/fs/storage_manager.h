@@ -10,7 +10,7 @@
 
 namespace fujinet::fs {
 
-// A file its owner keeps open and nothing else may remove, rename or replace. It lasts as long
+// A file its owner keeps open and nothing else may write, remove, rename or replace. It lasts as long
 // as the owner keeps the pointer StorageManager::holdPath() returned.
 struct PathHold {
     std::string fsName;
