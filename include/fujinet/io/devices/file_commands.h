@@ -11,6 +11,7 @@ enum class FileCommand : std::uint8_t {
     ResolvePath   = 0x05,
     MakeDirectory = 0x06,
     ListPages     = 0x07,
+    CopyFile      = 0x08,
 };
 
 // ListDirectory (0x02) request: after startIndex and maxPayloadBytes (u16le each), an
@@ -46,6 +47,14 @@ inline constexpr std::uint8_t kEntryFlagNameCut    = 0x80U;
 inline constexpr std::uint8_t kMaxPageSize         = 64U;
 inline constexpr std::uint8_t kDefaultMaxNameBytes = 220U;
 } // namespace list_pages
+
+// CopyFile (0x08): device-side copy, driven a step at a time. See docs/file_device_protocol.md.
+namespace copy_file {
+inline constexpr std::uint8_t kFlagOverwrite      = 0x01U; // request: replace an existing destination
+inline constexpr std::uint8_t kFlagAbort          = 0x02U; // request: give up, remove the partial copy
+inline constexpr std::uint8_t kResponseFlagDone   = 0x01U; // response: the whole file is copied
+inline constexpr std::uint8_t kResponseFlagExists = 0x02U; // response: destination exists, nothing copied
+} // namespace copy_file
 
 inline FileCommand to_file_command(std::uint16_t raw)
 {

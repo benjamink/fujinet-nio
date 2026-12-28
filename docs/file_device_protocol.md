@@ -70,6 +70,7 @@ Command IDs (initial set):
 | `ResolvePath`   | `0x05` | Resolve a base URI plus a path fragment into a canonical URI |
 | `MakeDirectory` | `0x06` | Create a directory |
 | `ListPages`     | `0x07` | Enumerate a directory in fixed-size pages, with a total (for small clients) |
+| `CopyFile`      | `0x08` | Copy a file from one URI to another inside the device, a step at a time |
 
 (IDs are intentionally compact to allow use by 8-bit transports.)
 
@@ -477,6 +478,62 @@ Notes:
 - When `argLen==0`, the device should canonicalize the supplied full URI directly. This is the intended path for [`*FHOST`](../../bbc/fn-rom/src/commands/cmd_fhost.s) to populate both current URI and display path without ROM-side URI parsing.
 - `displayPath` should be only the human-facing in-filesystem path component, such as `/root/NEXT` or `/some/path`, regardless of scheme; the full scheme/authority remains in `resolvedUri`.
 - Canonical directory results may omit a trailing slash. Callers must treat `/bbc` and `/bbc/` as equivalent display contexts.
+
+---
+
+## Command: CopyFile (0x08)
+
+Copies one file between any two filesystems the device can reach. The data stays inside the
+device; the host only repeats the request until the copy is done. Each request does a bounded
+amount of work, so it is answered within the host's bus timeout, and the host can show progress
+and stop between requests.
+
+### Request
+
+```
+[Common Request Prefix]     // the source file
+u16  destLen                // LE
+u8[] dest                   // full URI; ending in "/" it is a folder and the source's name is kept
+u32  offset                 // LE; 0 starts the copy, then nextOffset from the last response
+u16  maxBytes               // LE; most to copy in this step, 0 = as much as the device likes
+u8   copyFlags              // bit0=overwrite, bit1=abort
+```
+
+### Response
+
+```
+u8   version            // = 1
+u8   flags              // bit0=done, bit1=destination exists (nothing was copied)
+u16  reserved           // = 0
+u32  nextOffset         // LE; bytes copied so far, the offset for the next request
+u32  totalBytes         // LE; size of the source
+```
+
+### Status codes
+
+- `Ok`: a step was copied, or the destination exists and `overwrite` was not set
+- `InvalidRequest`: malformed; source or destination is a directory; both name the same file;
+  or an `abort` for a copy that is not the current one
+- `DeviceNotFound`: a filesystem was not found
+- `IOError`: a file could not be opened, read or written (a read-only or full destination, say)
+- `Unsupported`: the source is 4 GB or larger
+
+Notes:
+- Send the same source, destination and `overwrite` flag with every step. Without `overwrite`,
+  the first request reports an existing destination, so no `Stat` is needed before asking the user.
+- A step starts no new block after 500 ms. The first step also opens both files; an HTTP source
+  is fetched whole then, as for `ReadFile`, so give it the timeout a `ReadFile` gets.
+- Repeating a request whose response was lost is safe: the step is copied again. If that step
+  was the first and finished the copy, a repeat without `overwrite` reports that the
+  destination exists.
+- `abort` removes the incomplete destination. A step that fails with `IOError` after writing has
+  begun removes it too. A host that just stops leaves it behind. An overwritten file is not
+  restored in any of these cases.
+- The device follows one copy at a time. Starting another leaves the first where it is; it can be
+  continued with its own `nextOffset`.
+- Paths that differ only in ASCII case count as the same file, because FAT and some servers treat
+  them so and opening the destination empties it.
+- Finishing or aborting a copy drops the device's cached directory listings.
 
 ---
 

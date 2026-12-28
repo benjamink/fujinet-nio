@@ -28,6 +28,13 @@ CMD_WRITE = 0x04
 CMD_MAKE_DIRECTORY = 0x06
 CMD_MKDIR = CMD_MAKE_DIRECTORY  # backward-compatible alias
 CMD_LIST_PAGES = 0x07
+CMD_COPY = 0x08
+
+# CopyFile request / response flags (matches file_commands.h copy_file)
+COPY_FLAG_OVERWRITE = 0x01
+COPY_FLAG_ABORT = 0x02
+COPY_RESP_DONE = 0x01
+COPY_RESP_EXISTS = 0x02
 
 # ListPages listFlags / response flags / entry flags (matches file_commands.h list_pages)
 PAGES_FLAG_SORT_BY_NAME = 0x01
@@ -202,6 +209,40 @@ def build_mkdir_req(*, uri: str, parents: bool = True, exist_ok: bool = True) ->
     return build_uri_request(uri) + bytes([flags & 0xFF])
 
 
+def build_copy_req(
+    src: str,
+    dest: str,
+    offset: int,
+    *,
+    max_bytes: int = 0,
+    overwrite: bool = False,
+    abort: bool = False,
+) -> bytes:
+    """
+    Build a CopyFile (0x08) request for one step of a device-side copy.
+
+    Args:
+        src: Full URI of the file to copy
+        dest: Full URI of the new file, or of a folder when it ends in "/"
+        offset: 0 to start, then next_offset from the last response
+        max_bytes: Most to copy in this step (0 = the device decides)
+        overwrite: Replace an existing destination
+        abort: Give up and remove the incomplete destination
+    """
+    if not dest:
+        raise ValueError("dest must not be empty")
+    if not (0 <= max_bytes <= 0xFFFF):
+        raise ValueError("max_bytes must fit u16")
+    flags = (COPY_FLAG_OVERWRITE if overwrite else 0) | (COPY_FLAG_ABORT if abort else 0)
+    return (
+        build_uri_request(src)
+        + _lp_u16(dest)
+        + u32le(offset)
+        + u16le(max_bytes)
+        + bytes([flags])
+    )
+
+
 def parse_mkdir_resp(payload: bytes) -> None:
     off = 0
     off = _check_version(payload, off)
@@ -276,6 +317,14 @@ class ReadResp:
 class WriteResp:
     offset: int
     written: int
+
+
+@dataclass
+class CopyResp:
+    done: bool
+    exists: bool  # the destination exists and overwrite was not set; nothing was copied
+    next_offset: int
+    total_bytes: int
 
 
 def _check_version(b: bytes, off: int) -> int:
@@ -449,6 +498,20 @@ def parse_write_resp(payload: bytes) -> WriteResp:
     offset, off = read_u32le(payload, off)
     written, off = read_u16le(payload, off)
     return WriteResp(offset=offset, written=written)
+
+
+def parse_copy_resp(payload: bytes) -> CopyResp:
+    off = _check_version(payload, 0)
+    flags, off = read_u8(payload, off)
+    _reserved, off = read_u16le(payload, off)
+    next_offset, off = read_u32le(payload, off)
+    total, off = read_u32le(payload, off)
+    return CopyResp(
+        done=bool(flags & COPY_RESP_DONE),
+        exists=bool(flags & COPY_RESP_EXISTS),
+        next_offset=next_offset,
+        total_bytes=total,
+    )
 
 
 def fmt_utc(ts: int) -> str:
