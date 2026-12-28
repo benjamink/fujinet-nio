@@ -87,15 +87,21 @@ static bool name_matches_filter(std::string_view name, const std::string& patter
     return pi == glob.size();
 }
 
-FileDevice::FileDevice(StorageManager& storage, std::chrono::milliseconds readIdle)
+FileDevice::FileDevice(StorageManager& storage, std::chrono::milliseconds readIdle,
+                       std::chrono::milliseconds copySlice)
     : _storage(storage)
     , _readIdle(readIdle)
+    , _copySlice(copySlice)
 {}
 
 void FileDevice::poll()
 {
     if (_heldRead.file && std::chrono::steady_clock::now() - _heldRead.lastUse >= _readIdle) {
         _heldRead = HeldRead{};
+    }
+    if (_copy.out && std::chrono::steady_clock::now() - _copy.lastUse >= _readIdle) {
+        _copy.in.reset();
+        _copy.out.reset();
     }
 }
 
@@ -134,6 +140,8 @@ IOResponse FileDevice::handle(const IORequest& request)
             return handle_resolve_path(request);
         case protocol::FileCommand::MakeDirectory:
             return handle_make_directory(request);
+        case protocol::FileCommand::CopyFile:
+            return handle_copy_file(request);
         default:
             return make_base_response(request, StatusCode::Unsupported);
     }
@@ -1006,6 +1014,244 @@ IOResponse FileDevice::handle_make_directory(const IORequest& request)
     fileproto::write_u8(out, FILEPROTO_VERSION);
     fileproto::write_u8(out, 0);
     fileproto::write_u16le(out, 0);
+    resp.payload.assign(out.begin(), out.end());
+    return resp;
+}
+
+// --------------------
+// CopyFile (0x08)
+// --------------------
+
+// Two spellings of one file compare equal: ASCII case (FAT and some servers ignore it), repeated
+// slashes and TNFS's default port. Opening the destination empties it, so taking two different
+// files for one only refuses a copy, while missing that they are one would destroy the file.
+static std::string copy_identity(const std::string& path)
+{
+    std::string key;
+    key.reserve(path.size());
+    std::size_t at = 0;
+    const auto scheme = path.find("://");
+    if (scheme != std::string::npos) {
+        at = path.find('/', scheme + 3);
+        if (at == std::string::npos) at = path.size();
+        key = path.substr(0, at);
+        const std::string port = ":16384";
+        if (key.size() > port.size() && key.compare(key.size() - port.size(), port.size(), port) == 0) {
+            key.resize(key.size() - port.size());
+        }
+    }
+    for (; at < path.size(); ++at) {
+        if (path[at] == '/' && !key.empty() && key.back() == '/') continue;
+        key.push_back(path[at]);
+    }
+    for (char& c : key) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+    }
+    return key;
+}
+
+// Drop the copy and the incomplete file it leaves.
+void FileDevice::copy_discard()
+{
+    HeldCopy copy = std::move(_copy);
+    _copy = HeldCopy{};
+    copy.in.reset();
+    copy.out.reset();
+    (void)copy.dstFs->removeFile(copy.dstPath);
+    _dirCache.clear();
+}
+
+// Open _copy's files at `offset`. Offset 0 empties the destination.
+StatusCode FileDevice::copy_open(std::uint32_t offset)
+{
+    FileInfo info{};
+    if (!_copy.srcFs->stat(_copy.srcPath, info)) return StatusCode::IOError;
+    if (info.isDirectory) return StatusCode::InvalidRequest;
+    if (info.sizeBytes > std::numeric_limits<std::uint32_t>::max()) return StatusCode::Unsupported;
+    _copy.size = info.sizeBytes;
+
+    if (offset > 0) {
+        FileInfo partial{};
+        if (!_copy.dstFs->stat(_copy.dstPath, partial) || partial.isDirectory ||
+            partial.sizeBytes < offset) {
+            return StatusCode::IOError;
+        }
+    }
+    _copy.in = _copy.srcFs->open(_copy.srcPath, "rb");
+    if (!_copy.in) return StatusCode::IOError;
+    _copy.out = _copy.dstFs->open(_copy.dstPath, offset == 0 ? "wb" : "r+b");
+    if (!_copy.out) return StatusCode::IOError;
+    if (offset > 0 && (!_copy.in->seek(offset) || !_copy.out->seek(offset))) {
+        return StatusCode::IOError;
+    }
+    _copy.next = offset;
+    return StatusCode::Ok;
+}
+
+// Copy up to maxBytes from _copy.next, for no longer than the slice. A step that succeeds has
+// always moved on or finished, so a host can take one that did not for a failure.
+StatusCode FileDevice::copy_step(std::uint32_t maxBytes, bool& done)
+{
+    // TNFS reads ahead in parallel only for reads of one of its blocks.
+    const std::size_t block = fujinet::fs::is_network_kind(_copy.srcFs->kind()) ? 512U : 4096U;
+    std::vector<std::uint8_t> buf(std::min<std::size_t>(block, maxBytes));
+    const auto deadline = std::chrono::steady_clock::now() + _copySlice;
+    const std::uint32_t start = _copy.next;
+    bool reopened = false;
+    std::uint32_t left = maxBytes;
+
+    do {
+        const std::size_t want = std::min<std::size_t>(buf.size(), left);
+        const std::size_t n = _copy.in->read(buf.data(), want);
+        if (n > std::numeric_limits<std::uint32_t>::max() - _copy.next) return StatusCode::Unsupported;
+
+        std::size_t put = 0;
+        while (put < n) { // a TNFS write takes at most one block
+            const std::size_t w = _copy.out->write(buf.data() + put, n - put);
+            if (w == 0) return StatusCode::IOError;
+            put += w;
+        }
+        _copy.next += static_cast<std::uint32_t>(n);
+        left -= static_cast<std::uint32_t>(n);
+
+        if (n < want) {
+            if (_copy.next >= _copy.size) {
+                done = true;
+                break;
+            }
+            // Short of the file's size: the handle may have gone stale (a TNFS server
+            // restarted). One fresh open tells that from a file that cannot be read.
+            if (reopened) return StatusCode::IOError;
+            reopened = true;
+            _copy.in.reset();
+            _copy.in = _copy.srcFs->open(_copy.srcPath, "rb");
+            if (!_copy.in || !_copy.in->seek(_copy.next)) return StatusCode::IOError;
+        }
+    } while (left > 0 && (_copy.next == start || std::chrono::steady_clock::now() < deadline));
+
+    if (!done) return StatusCode::Ok;
+
+    // A full disk may show only when the file is closed, so the size is checked after that.
+    const bool flushed = _copy.out->flush();
+    _copy.in.reset();
+    _copy.out.reset();
+    FileInfo info{};
+    if (!flushed || !_copy.dstFs->stat(_copy.dstPath, info) || info.sizeBytes != _copy.next) {
+        return StatusCode::IOError;
+    }
+    return StatusCode::Ok;
+}
+
+IOResponse FileDevice::handle_copy_file(const IORequest& request)
+{
+    namespace cf = fujinet::io::protocol::copy_file;
+
+    auto resp = make_success_response(request);
+    auto fail = [&](StatusCode status) {
+        resp.status = status;
+        return resp;
+    };
+
+    Reader r(request.payload.data(), request.payload.size());
+    CommonPrefix src{};
+    std::uint16_t dstLen = 0;
+    const std::uint8_t* dstPtr = nullptr;
+    std::uint32_t offset = 0;
+    std::uint16_t maxBytes = 0;
+    std::uint8_t flags = 0;
+    if (!parse_common_prefix(r, src) || !r.read_u16le(dstLen) || dstLen == 0 ||
+        !r.read_bytes(dstPtr, dstLen) || !r.read_u32le(offset) || !r.read_u16le(maxBytes) ||
+        !r.read_u8(flags)) {
+        return fail(StatusCode::InvalidRequest);
+    }
+    std::string dstUri(reinterpret_cast<const char*>(dstPtr), dstLen);
+    if (dstUri.back() == '/') { // a folder: keep the source's name
+        const auto slash = src.uri.find_last_of("/:");
+        dstUri += slash == std::string::npos ? src.uri : src.uri.substr(slash + 1);
+        if (dstUri.back() == '/') return fail(StatusCode::InvalidRequest);
+    }
+
+    HostState hostState(_storage);
+    std::string srcCanonical;
+    std::string dstCanonical;
+    if (!hostState.resolve_target(src.uri, srcCanonical, nullptr) ||
+        !hostState.resolve_target(dstUri, dstCanonical, nullptr)) {
+        return fail(StatusCode::DeviceNotFound);
+    }
+    auto [srcFs, srcPath] = _storage.resolveUri(srcCanonical);
+    auto [dstFs, dstPath] = _storage.resolveUri(dstCanonical);
+    if (!srcFs || !dstFs) return fail(StatusCode::DeviceNotFound);
+    if (srcFs == dstFs && copy_identity(srcPath) == copy_identity(dstPath)) {
+        return fail(StatusCode::InvalidRequest);
+    }
+
+    const bool ours = _copy.dstFs == dstFs && _copy.dstPath == dstPath && _copy.srcFs == srcFs &&
+                      _copy.srcPath == srcPath;
+    bool done = false;
+    std::uint8_t outFlags = 0;
+    std::uint32_t next = 0;
+    std::uint32_t total = 0;
+
+    if ((flags & cf::kFlagAbort) != 0) {
+        // Only what this device was writing is removed, never a file a host merely names.
+        if (!ours) return fail(StatusCode::InvalidRequest);
+        copy_discard();
+    } else {
+        _heldRead = HeldRead{}; // it could be the destination, with blocks from before the copy
+
+        bool blocked = false;
+        if (offset == 0 && !ours) {
+            FileInfo info{};
+            if (dstFs->stat(dstPath, info)) {
+                if (info.isDirectory) return fail(StatusCode::InvalidRequest);
+                blocked = (flags & cf::kFlagOverwrite) == 0;
+            }
+        }
+        if (blocked) {
+            outFlags = cf::kResponseFlagExists;
+        } else {
+            StatusCode status = StatusCode::Ok;
+            if (!ours || !_copy.out || !_copy.in || _copy.next != offset) {
+                _copy = HeldCopy{};
+                _copy.srcFs = srcFs;
+                _copy.srcPath = srcPath;
+                _copy.dstFs = dstFs;
+                _copy.dstPath = dstPath;
+                status = copy_open(offset);
+                if (status != StatusCode::Ok && !_copy.out) {
+                    // A paused copy that cannot go on leaves no partial file. Otherwise
+                    // nothing was written, and whatever has the destination's name stays.
+                    if (ours) copy_discard();
+                    else _copy = HeldCopy{};
+                    return fail(status);
+                }
+            }
+            if (status == StatusCode::Ok) {
+                status = copy_step(maxBytes == 0 ? 0xFFFFU : maxBytes, done);
+            }
+            if (status != StatusCode::Ok) {
+                copy_discard();
+                return fail(status);
+            }
+            next = _copy.next;
+            total = static_cast<std::uint32_t>(std::max<std::uint64_t>(_copy.size, next));
+            _copy.lastUse = std::chrono::steady_clock::now();
+            if (done) {
+                outFlags = cf::kResponseFlagDone;
+                _copy = HeldCopy{};
+                _dirCache.clear();
+            }
+        }
+    }
+
+    // Response: u8 version, u8 flags, u16 reserved, u32 nextOffset, u32 totalBytes
+    std::string out;
+    out.reserve(12);
+    fileproto::write_u8(out, FILEPROTO_VERSION);
+    fileproto::write_u8(out, outFlags);
+    fileproto::write_u16le(out, 0);
+    fileproto::write_u32le(out, next);
+    fileproto::write_u32le(out, total);
     resp.payload.assign(out.begin(), out.end());
     return resp;
 }

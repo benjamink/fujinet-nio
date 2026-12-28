@@ -500,6 +500,60 @@ def cmd_write(args) -> int:
     return 0
 
 
+def cmd_copy(args) -> int:
+    """Copy a file inside the FujiNet, one bounded step per request."""
+    src = _parse_uri(args.src)
+    dest = _parse_uri(args.dest)
+
+    with open_serial(args.port, args.baud, timeout_s=0.01) as ser:
+        bus = FujiBusSession().attach(ser, debug=args.debug)
+
+        def step(offset: int, abort: bool = False):
+            return bus.send_command_expect(
+                device=fp.FILE_DEVICE_ID,
+                command=fp.CMD_COPY,
+                payload=fp.build_copy_req(
+                    src, dest, offset, max_bytes=args.chunk, overwrite=args.force, abort=abort
+                ),
+                expect_device=fp.FILE_DEVICE_ID,
+                expect_command=fp.CMD_COPY,
+                timeout=args.timeout,
+                cmd_txt="COPY",
+            )
+
+        offset = 0
+        try:
+            while True:
+                pkt = step(offset)
+                if pkt is None:
+                    print("No response", file=sys.stderr)
+                    return 2
+                if not status_ok(pkt):
+                    print(
+                        f"Device status={pkt.params[0] if pkt.params else '??'}",
+                        file=sys.stderr,
+                    )
+                    return 1
+                cr = fp.parse_copy_resp(pkt.payload)
+                if cr.exists:
+                    print("Destination exists (use --force to replace it)", file=sys.stderr)
+                    return 1
+                if not cr.done and cr.next_offset <= offset:
+                    print("copy stalled, stopping", file=sys.stderr)
+                    step(offset, abort=True)
+                    return 1
+                offset = cr.next_offset
+                if args.verbose:
+                    print(f"copied {offset} of {cr.total_bytes} bytes")
+                if cr.done:
+                    print(f"{offset} bytes copied")
+                    return 0
+        except KeyboardInterrupt:
+            step(offset, abort=True)
+            print("Copy cancelled", file=sys.stderr)
+            return 130
+
+
 def cmd_appstore_stat(args) -> int:
     req = ap.build_stat_req(args.namespace, args.key)
     with open_serial(args.port, args.baud, timeout_s=0.01) as ser:
@@ -784,6 +838,13 @@ def register_subcommands(subparsers) -> None:
     pw.add_argument("uri", help="URI (e.g., tnfs://host:port/file, /path, sd0:/path)")
     pw.add_argument("inp", help="Local input file")
     pw.set_defaults(fn=cmd_write)
+
+    pcp = subparsers.add_parser("copy", help="Copy a file from one URI to another inside the FujiNet")
+    pcp.add_argument("--force", action="store_true", help="Replace an existing destination")
+    pcp.add_argument("--chunk", type=int, default=0, help="Most bytes per request (0 = device decides)")
+    pcp.add_argument("src", help="URI of the file (e.g., tnfs://host/file.atr)")
+    pcp.add_argument("dest", help="URI of the new file, or of a folder when it ends in /")
+    pcp.set_defaults(fn=cmd_copy)
 
     pas = subparsers.add_parser("appstore", help="Application storage commands")
     appsub = pas.add_subparsers(dest="appstore_cmd", required=True)

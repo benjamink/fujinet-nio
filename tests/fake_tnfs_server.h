@@ -37,13 +37,15 @@ public:
     bool isDirectory(const std::string&) override { return false; }
     bool createDirectory(const std::string&) override { return true; }
     bool removeDirectory(const std::string&) override { return true; }
-    bool removeFile(const std::string&) override { return true; }
+    bool removeFile(const std::string& path) override { return files.erase(path) != 0; }
     bool rename(const std::string&, const std::string&) override { return true; }
     std::vector<std::string> listDirectory(const std::string&) override { return {}; }
 
-    int open(const std::string& path, uint16_t, uint16_t) override
+    int open(const std::string& path, uint16_t mode, uint16_t) override
     {
-        if (!files.count(path) || _handles.size() >= maxOpen) return -1;
+        if (_handles.size() >= maxOpen) return -1;
+        if (!files.count(path) && !(mode & fujinet::tnfs::OPENMODE_WRITE_CREATE)) return -1;
+        if (mode & fujinet::tnfs::OPENMODE_WRITE_TRUNCATE) files[path].clear();
         const int h = _next++;
         _handles[h] = {path, 0};
         ++opens;
