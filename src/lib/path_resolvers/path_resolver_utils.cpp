@@ -55,4 +55,29 @@ std::string fs_norm(std::string_view in)
     return out;
 }
 
+std::string path_identity(std::string_view path)
+{
+    std::string key;
+    key.reserve(path.size());
+    std::size_t at = 0;
+    const auto scheme = path.find("://");
+    if (scheme != std::string_view::npos) {
+        at = path.find('/', scheme + 3);
+        if (at == std::string_view::npos) at = path.size();
+        key = path.substr(0, at);
+        const std::string_view port = ":16384";
+        if (key.size() > port.size() && key.compare(key.size() - port.size(), port.size(), port) == 0) {
+            key.resize(key.size() - port.size());
+        }
+    }
+    for (; at < path.size(); ++at) {
+        if (path[at] == '/' && !key.empty() && key.back() == '/') continue;
+        key.push_back(path[at]);
+    }
+    for (char& c : key) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+    }
+    return key;
+}
+
 } // namespace fujinet::fs

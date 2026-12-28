@@ -3,6 +3,7 @@
 #include "fujinet/core/logging.h"
 #include "fujinet/fs/filesystem.h"
 #include "fujinet/fs/path_resolvers/path_resolver.h"
+#include "fujinet/fs/path_resolvers/path_resolver_utils.h"
 #include "fujinet/io/host_state.h"
 #include "fujinet/io/core/io_message.h"
 
@@ -28,6 +29,7 @@ using fujinet::fs::FileInfo;
 using fujinet::fs::IFile;
 using fujinet::fs::IFileSystem;
 using fujinet::fs::StorageManager;
+using fujinet::fs::path_identity;
 using fujinet::io::fileproto::Reader;
 
 // Uncomment if we do any logging in here
@@ -1026,34 +1028,6 @@ IOResponse FileDevice::handle_make_directory(const IORequest& request)
 // CopyFile (0x08)
 // --------------------
 
-// Two spellings of one file compare equal: ASCII case (FAT and some servers ignore it), repeated
-// slashes and TNFS's default port. Opening the destination empties it, so taking two different
-// files for one only refuses a copy, while missing that they are one would destroy the file.
-static std::string path_identity(const std::string& path)
-{
-    std::string key;
-    key.reserve(path.size());
-    std::size_t at = 0;
-    const auto scheme = path.find("://");
-    if (scheme != std::string::npos) {
-        at = path.find('/', scheme + 3);
-        if (at == std::string::npos) at = path.size();
-        key = path.substr(0, at);
-        const std::string port = ":16384";
-        if (key.size() > port.size() && key.compare(key.size() - port.size(), port.size(), port) == 0) {
-            key.resize(key.size() - port.size());
-        }
-    }
-    for (; at < path.size(); ++at) {
-        if (path[at] == '/' && !key.empty() && key.back() == '/') continue;
-        key.push_back(path[at]);
-    }
-    for (char& c : key) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
-    }
-    return key;
-}
-
 // Drop the copy and the incomplete file it leaves.
 void FileDevice::copy_discard()
 {
@@ -1185,6 +1159,7 @@ IOResponse FileDevice::handle_copy_file(const IORequest& request)
     auto [srcFs, srcPath] = _storage.resolveUri(srcCanonical);
     auto [dstFs, dstPath] = _storage.resolveUri(dstCanonical);
     if (!srcFs || !dstFs) return fail(StatusCode::DeviceNotFound);
+    // Opening the destination empties it, so it must not be the source by another spelling.
     if (srcFs == dstFs && path_identity(srcPath) == path_identity(dstPath)) {
         return fail(StatusCode::InvalidRequest);
     }
@@ -1195,6 +1170,12 @@ IOResponse FileDevice::handle_copy_file(const IORequest& request)
     std::uint8_t outFlags = 0;
     std::uint32_t next = 0;
     std::uint32_t total = 0;
+
+    const bool dstHeld = _storage.isPathHeld(*dstFs, dstPath);
+    if (dstHeld && ours) { // mounted since the last step: let go of it, and leave it there
+        _copy = HeldCopy{};
+        return fail(StatusCode::DeviceBusy);
+    }
 
     if ((flags & cf::kFlagAbort) != 0) {
         // Only what this device was writing is removed, never a file a host merely names.
@@ -1213,6 +1194,8 @@ IOResponse FileDevice::handle_copy_file(const IORequest& request)
         }
         if (blocked) {
             outFlags = cf::kResponseFlagExists;
+        } else if (dstHeld) {
+            return fail(StatusCode::DeviceBusy);
         } else {
             StatusCode status = StatusCode::Ok;
             if (!ours || !_copy.out || !_copy.in || _copy.next != offset) {
@@ -1334,6 +1317,7 @@ IOResponse FileDevice::handle_delete_path(const IORequest& request)
     FileInfo info{};
     if (!fs->stat(path, info)) return fail(StatusCode::IOError);
     if (info.isDirectory != directory) return fail(StatusCode::InvalidRequest);
+    if (_storage.isPathHeld(*fs, path)) return fail(StatusCode::DeviceBusy);
 
     release_held_files();
     if (!(directory ? fs->removeDirectory(path) : fs->removeFile(path))) {
@@ -1390,6 +1374,7 @@ IOResponse FileDevice::handle_rename_path(const IORequest& request)
         write_flags_response(resp, protocol::rename_path::kResponseFlagExists);
         return resp;
     }
+    if (_storage.isPathHeld(*fromFs, fromPath)) return fail(StatusCode::DeviceBusy);
 
     release_held_files();
     if (!fromFs->rename(fromPath, toPath)) return fail(StatusCode::IOError);

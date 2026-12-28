@@ -4,6 +4,7 @@
 #include "fujinet/fs/path_resolvers/path_resolver_utils.h"
 #include "fujinet/fs/uri_parser.h"
 
+#include <algorithm>
 #include <cctype>
 
 namespace fujinet::fs {
@@ -110,6 +111,28 @@ const IFileSystem* StorageManager::getByScheme(const std::string& scheme) const
 {
     // Default: scheme is the same as filesystem name
     return get(scheme);
+}
+
+std::shared_ptr<const PathHold> StorageManager::holdPath(const IFileSystem& fs, const std::string& path)
+{
+    _holds.erase(std::remove_if(_holds.begin(), _holds.end(), [](const auto& h) { return h.expired(); }),
+                 _holds.end());
+    auto hold = std::make_shared<const PathHold>(PathHold{fs.name(), path_identity(path)});
+    _holds.push_back(hold);
+    return hold;
+}
+
+bool StorageManager::isPathHeld(const IFileSystem& fs, const std::string& path, const PathHold* except) const
+{
+    std::string key = path_identity(path);
+    while (!key.empty() && key.back() == '/') key.pop_back();
+    const std::string fsName = fs.name();
+    return std::any_of(_holds.begin(), _holds.end(), [&](const auto& weak) {
+        const auto hold = weak.lock();
+        return hold && hold.get() != except && hold->fsName == fsName &&
+               hold->identity.compare(0, key.size(), key) == 0 &&
+               (hold->identity.size() == key.size() || hold->identity[key.size()] == '/');
+    });
 }
 
 std::pair<IFileSystem*, std::string> StorageManager::resolveUri(const std::string& uri)

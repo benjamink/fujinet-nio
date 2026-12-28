@@ -517,6 +517,7 @@ u32  totalBytes         // LE; size of the source
 - `InvalidRequest`: malformed; source or destination is a directory; both name the same file;
   or an `abort` for a copy that is not the current one
 - `DeviceNotFound`: a filesystem was not found
+- `DeviceBusy`: the destination is a mounted disk image. It is left as it is, also by `abort`
 - `IOError`: a file could not be opened, read or written (a read-only or full destination, say)
 - `Unsupported`: the source is 4 GB or larger
 
@@ -564,6 +565,7 @@ u16  reserved           // = 0
 - `InvalidRequest`: malformed; the path is a filesystem's root; or it is a directory and bit0 is
   clear, or a file and bit0 is set
 - `DeviceNotFound`: filesystem not found
+- `DeviceBusy`: the path is a mounted disk image, or a directory with one somewhere in it
 - `IOError`: the path does not exist, the directory is not empty, or the filesystem refused
   (HTTP is read-only)
 - `Unsupported`: firmware without the command
@@ -600,6 +602,7 @@ u16  reserved           // = 0
 - `Ok`: renamed, or the destination exists
 - `InvalidRequest`: malformed; the two are on different filesystems; or either is a root
 - `DeviceNotFound`: a filesystem was not found
+- `DeviceBusy`: the source is a mounted disk image, or a directory with one somewhere in it
 - `IOError`: the source does not exist, or the filesystem refused (two TNFS servers, a read-only
   filesystem, a directory moved into itself)
 - `Unsupported`: firmware without the command
@@ -607,6 +610,15 @@ u16  reserved           // = 0
 Notes:
 - An existing destination is never replaced. Delete it first.
 - A change of case only (`a.txt` to `A.TXT`) works on filesystems that ignore case.
+
+---
+
+## Mounted disk images
+
+`CopyFile`, `DeletePath` and `RenamePath` answer `DeviceBusy` rather than replace, remove or rename
+a file that a DiskDevice slot has open. Unmount it, then repeat the request; waiting does not help.
+Reading a mounted image, or copying from it, is allowed. Paths are compared without regard to ASCII
+case, as for `CopyFile`. A lazy mount that has not been used yet has no file open, so it does not count.
 
 ---
 

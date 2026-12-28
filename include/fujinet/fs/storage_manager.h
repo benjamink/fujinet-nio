@@ -10,6 +10,13 @@
 
 namespace fujinet::fs {
 
+// A file its owner keeps open and nothing else may remove, rename or replace. It lasts as long
+// as the owner keeps the pointer StorageManager::holdPath() returned.
+struct PathHold {
+    std::string fsName;
+    std::string identity; // path_identity() of the path
+};
+
 // Simple name-based registry for filesystems.
 class StorageManager {
 public:
@@ -49,7 +56,16 @@ public:
     // Parse URI and get filesystem and path
     std::pair<IFileSystem*, std::string> resolveUri(const std::string& uri);
 
+    // Files in use, such as mounted disk images. FatFs is built without file locking, and removing
+    // or renaming a file that is open can corrupt the volume, so whoever is about to asks first.
+    // Reading a held file is fine. Like the rest of this class, for the core task only.
+    [[nodiscard]] std::shared_ptr<const PathHold> holdPath(const IFileSystem& fs, const std::string& path);
+
+    // Whether `path`, or anything beneath it, is held. `except` is a hold to leave out.
+    bool isPathHeld(const IFileSystem& fs, const std::string& path, const PathHold* except = nullptr) const;
+
 private:
+    std::vector<std::weak_ptr<const PathHold>> _holds;
     std::unordered_map<std::string, std::unique_ptr<IFileSystem>> _fileSystems;
 };
 

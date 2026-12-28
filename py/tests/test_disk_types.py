@@ -43,6 +43,8 @@ class DiskErrorTests(unittest.TestCase):
         self.assertEqual(dp.disk_error_name(8), "BadImage")
         self.assertEqual(dp.disk_error_name(15), "GeometryRequired")
         self.assertEqual(dp.DISK_ERR_GEOMETRY_REQUIRED, 15)
+        self.assertEqual(dp.disk_error_name(dp.DISK_ERR_IN_USE), "InUse")
+        self.assertEqual(dp.DISK_ERR_IN_USE, 16)
         self.assertEqual(dp.disk_error_name(99), "Unknown(99)")
 
     def test_failure_payload_is_version_and_error(self):

@@ -60,6 +60,7 @@ static const char* disk_err_str(fujinet::disk::DiskError e) noexcept
         case DiskError::IoError:            return "io_error";
         case DiskError::InternalError:      return "internal_error";
         case DiskError::GeometryRequired:   return "geometry_required";
+        case DiskError::InUse:              return "in_use";
     }
     return "unknown";
 }

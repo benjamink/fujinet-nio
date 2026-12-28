@@ -36,6 +36,7 @@ static const char* disk_error_name(DiskError e) noexcept
         case DiskError::IoError: return "IoError";
         case DiskError::InternalError: return "InternalError";
         case DiskError::GeometryRequired: return "GeometryRequired";
+        case DiskError::InUse: return "InUse";
     }
     return "Unknown";
 }
@@ -196,6 +197,7 @@ DiskResult DiskService::mount(
     s->pendingMount.reset();
     _stats[slotIndex] = {};
     s->image = std::move(img);
+    s->hold = _storage.holdPath(*_storage.get(fsName), path);
 
     FN_LOGI(TAG,
             "Mount success: slot=%u type=%u readonly=%d sector_size=%u sector_count=%lu",
@@ -257,6 +259,7 @@ DiskResult DiskService::create_image(
     if (!overwrite && pfs->exists(path)) {
         return DiskResult{DiskError::AlreadyExists};
     }
+    if (_storage.isPathHeld(*pfs, path)) return DiskResult{DiskError::InUse};
 
     auto f = pfs->open(path, "wb");
     if (!f) return DiskResult{DiskError::OpenFailed};
@@ -284,6 +287,10 @@ DiskResult DiskService::reinitialize(
 
     const std::string fsName = s->fsName;
     const std::string path = s->path;
+    // create_image() would refuse too, but only once this slot is empty.
+    if (const auto* pfs = _storage.get(fsName); pfs && _storage.isPathHeld(*pfs, path, s->hold.get())) {
+        return DiskResult{set_error(slotIndex, DiskError::InUse)};
+    }
     const ImageType type = s->type;
 
     MountOptions opts{};
@@ -313,6 +320,7 @@ DiskResult DiskService::unmount(std::size_t slotIndex)
         DiskResult ur = s->image->unmount();
         if (!ur.ok()) return DiskResult{set_error(slotIndex, ur.error)};
         s->image.reset();
+        s->hold.reset();
     }
 
     s->inserted = false;

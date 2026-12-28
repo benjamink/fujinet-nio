@@ -6,6 +6,7 @@ from .fujibus import FujiBusSession
 from . import fileproto as fp
 from . import appstoreproto as ap
 from .common import open_serial, status_ok
+from .status import STATUS_DEVICE_BUSY, format_status
 
 # ----------------------------------------------------------------------
 # Commands
@@ -500,6 +501,15 @@ def cmd_write(args) -> int:
     return 0
 
 
+def _print_path_error(pkt) -> None:
+    """Why CopyFile, DeletePath or RenamePath failed."""
+    code = pkt.params[0] if pkt.params else None
+    text = "??" if code is None else format_status(code)
+    if code == STATUS_DEVICE_BUSY:
+        text += ": a disk image is mounted from that path, unmount it first"
+    print(f"Device status={text}", file=sys.stderr)
+
+
 def cmd_copy(args) -> int:
     """Copy a file inside the FujiNet, one bounded step per request."""
     src = _parse_uri(args.src)
@@ -529,10 +539,7 @@ def cmd_copy(args) -> int:
                     print("No response", file=sys.stderr)
                     return 2
                 if not status_ok(pkt):
-                    print(
-                        f"Device status={pkt.params[0] if pkt.params else '??'}",
-                        file=sys.stderr,
-                    )
+                    _print_path_error(pkt)
                     return 1
                 cr = fp.parse_copy_resp(pkt.payload)
                 if cr.exists:
@@ -571,7 +578,7 @@ def _send_path_cmd(args, command: int, payload: bytes, cmd_txt: str) -> tuple[in
         print("No response", file=sys.stderr)
         return 2, b""
     if not status_ok(pkt):
-        print(f"Device status={pkt.params[0] if pkt.params else '??'}", file=sys.stderr)
+        _print_path_error(pkt)
         return 1, b""
     return 0, pkt.payload
 
