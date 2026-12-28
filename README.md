@@ -100,6 +100,10 @@ Atari host software. The separate `atari-legacy-sio-gpio-fujinet-v1-16mb`
 profile selects the legacy SIO transport; it is not a complete replacement
 for the original FujiNet firmware.
 
+The FN-RS232 rev0 (original ESP32, 8 MB flash), `fujibus-gpio-rs232-uart-log-rev0`,
+has the same PSRAM setup as the Atari v1 boards. Its firmware slots are 2 MB, so
+it is built as a size-optimized release instead of a debug build.
+
 ### local configuration files
 
 The files `sdkconfig.defaults` and `platformio.ini` are generated from the board type and should not be edited directly as they are overwritten on each build.
