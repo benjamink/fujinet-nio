@@ -243,6 +243,17 @@ std::pair<IFileSystem*, std::string> resolveUri(const std::string& uri);
 
 These are useful when a caller has a full URI (for example `http://...`), while normal `FileDevice` style commands still use explicit filesystem name + path (`<fs> <path>`).
 
+It also knows which files must stay where they are because something has them open:
+
+```cpp
+std::shared_ptr<const PathHold> holdPath(const IFileSystem& fs, const std::string& path);
+bool isPathHeld(const IFileSystem& fs, const std::string& path, const PathHold* except = nullptr) const;
+```
+
+`DiskService` holds each mounted image. FatFs is built without file locking and can corrupt the
+volume when an open file is removed or renamed, so code that writes, removes, renames or replaces a
+file a user names asks `isPathHeld()` first. It is also true for a directory with a held file beneath it.
+
 ### 5.1 Default Persistent Filesystem
 
 Some core features need a platform-neutral place to store persistent data, but

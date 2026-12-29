@@ -51,9 +51,10 @@ DISK_ERRORS = (
     "None", "InvalidSlot", "InvalidRequest", "NoSuchFileSystem", "FileNotFound",
     "AlreadyExists", "OpenFailed", "UnsupportedImageType", "BadImage",
     "InvalidGeometry", "NotMounted", "ReadOnly", "OutOfRange", "IoError",
-    "InternalError", "GeometryRequired",
+    "InternalError", "GeometryRequired", "InUse",
 )
 DISK_ERR_GEOMETRY_REQUIRED = 15
+DISK_ERR_IN_USE = 16
 
 
 def disk_error_name(code: int) -> str:

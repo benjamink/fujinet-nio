@@ -43,6 +43,7 @@ static const char* disk_error_name(DiskError e) noexcept
         case DiskError::IoError: return "IoError";
         case DiskError::InternalError: return "InternalError";
         case DiskError::GeometryRequired: return "GeometryRequired";
+        case DiskError::InUse: return "InUse";
     }
     return "Unknown";
 }
@@ -66,6 +67,7 @@ static StatusCode map_disk_error(DiskError e) noexcept
         case DiskError::IoError:            return StatusCode::IOError;
         case DiskError::InternalError:      return StatusCode::InternalError;
         case DiskError::GeometryRequired:   return StatusCode::InvalidRequest;
+        case DiskError::InUse:              return StatusCode::DeviceBusy;
     }
     return StatusCode::InternalError;
 }

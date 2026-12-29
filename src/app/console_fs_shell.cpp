@@ -227,7 +227,20 @@ static void parse_rm_flags(const std::vector<std::string_view>& argv, std::size_
     }
 }
 
+// Says so when `absPath` is, or contains, a mounted disk image.
+static bool refuse_mounted(
+    const fujinet::fs::StorageManager& storage,
+    const fujinet::fs::IFileSystem& fs,
+    const std::string& absPath,
+    IConsoleTransport& io)
+{
+    if (!storage.isPathHeld(fs, absPath)) return false;
+    io.write_line("error: " + absPath + " is in use: a disk image is mounted from it");
+    return true;
+}
+
 static bool delete_tree(
+    const fujinet::fs::StorageManager& storage,
     fujinet::fs::IFileSystem& fs,
     const std::string& absPath,
     const RmFlags& flags,
@@ -241,6 +254,9 @@ static bool delete_tree(
         }
         return flags.force;
     }
+
+    // Before anything in a directory goes, and also with -f: this is not an error to ignore.
+    if (refuse_mounted(storage, fs, absPath, io)) return false;
 
     if (st.isDirectory) {
         if (!flags.recursive) {
@@ -256,7 +272,7 @@ static bool delete_tree(
 
         for (const auto& e : entries) {
             // Entries are absolute paths already.
-            if (!delete_tree(fs, e.path, flags, false, io)) {
+            if (!delete_tree(storage, fs, e.path, flags, false, io)) {
                 if (!flags.force) return false;
             }
         }
@@ -676,7 +692,7 @@ bool FsShell::cmd_rm(IConsoleTransport& io, const std::vector<std::string_view>&
                 const std::string leaf = leaf_name(e.path);
                 if (!glob_match(pat, leaf)) continue;
                 matched = true;
-                if (!delete_tree(*fs, e.path, flags, false, io)) {
+                if (!delete_tree(_storage, *fs, e.path, flags, false, io)) {
                     all_ok = false;
                 }
             }
@@ -687,7 +703,7 @@ bool FsShell::cmd_rm(IConsoleTransport& io, const std::vector<std::string_view>&
             continue;
         }
 
-        if (!delete_tree(*fs, target.path, flags, false, io)) {
+        if (!delete_tree(_storage, *fs, target.path, flags, false, io)) {
             all_ok = false;
         }
     }
@@ -725,7 +741,7 @@ bool FsShell::cmd_rmdir(IConsoleTransport& io, const std::vector<std::string_vie
     }
 
     // rmdir must not delete files.
-    (void)delete_tree(*fs, target.path, flags, true, io);
+    (void)delete_tree(_storage, *fs, target.path, flags, true, io);
     return true;
 }
 
@@ -769,6 +785,9 @@ bool FsShell::cmd_mv(IConsoleTransport& io, const std::vector<std::string_view>&
         dst += "/";
         dst += base;
     }
+
+    // The destination too: POSIX and LittleFS replace an existing file.
+    if (refuse_mounted(_storage, *fs, from.path, io) || refuse_mounted(_storage, *fs, dst, io)) return true;
 
     if (!fs->rename(from.path, dst)) {
         io.write_line("error: mv failed");

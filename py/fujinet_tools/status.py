@@ -12,6 +12,7 @@ STATUS_NAMES: dict[int, str] = {
     7: "InternalError",
     8: "Unsupported",
 }
+STATUS_DEVICE_BUSY = 3
 
 
 def status_name(code: int) -> str:

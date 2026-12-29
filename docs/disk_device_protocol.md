@@ -819,6 +819,7 @@ payload.
 | 13 | `IoError` | `IOError` | Reading or writing the image failed | Retry, or check the backing store |
 | 14 | `InternalError` | `InternalError` | An unexpected internal state | Report it |
 | 15 | `GeometryRequired` | `InvalidRequest` | NIO cannot determine the image's type or sector size from content or an unambiguous extension | Mount again with the type and sector size this machine uses |
+| 16 | `InUse` | `DeviceBusy` | `Create` with overwrite names an image that is mounted, or `Reinitialize` one that another slot has too | Unmount it first |
 
 Values are part of the wire protocol: new ones are appended, never
 renumbered. fujinet-nio-lib names them `FN_DISK_ERR_*`.

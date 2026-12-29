@@ -373,6 +373,31 @@ TEST_CASE("FsShell rm/rmdir semantics + wildcards + mv to directory")
         CHECK(fs->exists("/b/x.bin"));
     }
 
+    SUBCASE("a mounted image, and a directory with one in it, are neither removed nor renamed")
+    {
+        REQUIRE(fs->create_file("/a/disk.img", {1}));
+        REQUIRE(fs->create_file("/b/new.img", {2}));
+        auto hold = storage.holdPath(*fs, "/a/disk.img");
+        const std::vector<std::vector<std::string>> refused = {
+            {"rm", "disk.img"}, {"rm", "-f", "*.img"}, {"rm", "-rf", "/a"}, {"rmdir", "-r", "/a"},
+            {"mv", "disk.img", "x.img"}, {"mv", "/a", "/c"}, {"mv", "/b/new.img", "disk.img"},
+        };
+        for (std::vector<std::string> argv_s : refused) {
+            CAPTURE(argv_s[1]);
+            io.out.clear();
+            REQUIRE(reg.dispatch(sv_argv(argv_s)).has_value());
+            CHECK(contains(io.out, "is in use"));
+        }
+        CHECK(fs->file_bytes("/a/disk.img") == std::vector<std::uint8_t>{1});
+        CHECK(fs->exists("/a/f.txt")); // rm -r stopped before the first file
+        CHECK(fs->exists("/b/new.img"));
+
+        hold.reset();
+        std::vector<std::string> argv_s = {"rm", "disk.img"};
+        REQUIRE(reg.dispatch(sv_argv(argv_s)).has_value());
+        CHECK_FALSE(fs->exists("/a/disk.img"));
+    }
+
     SUBCASE("hexdump dumps a file like hexdump -C")
     {
         REQUIRE(fs->create_file(

@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -78,6 +79,7 @@ public:
 
     // Create a new image file of a given type/geometry.
     // This does NOT mount it; call mount() afterwards if desired.
+    // A file that is mounted is not overwritten (InUse).
     DiskResult create_image(
         const std::string& fsName,
         const std::string& path,
@@ -89,6 +91,7 @@ public:
 
     // Destructively recreate the image currently mounted in a slot using its
     // existing filesystem, path, image type, and access mode, then remount it.
+    // Refused (InUse) while another slot has the same image.
     DiskResult reinitialize(
         std::size_t slotIndex,
         std::uint16_t sectorSize,
@@ -151,6 +154,7 @@ private:
         std::optional<PendingMountInfo> pendingMount;
 
         std::unique_ptr<IDiskImage> image;
+        std::shared_ptr<const fs::PathHold> hold; // on the image's file, while mounted
 
         bool statsReadCursorValid{false};
         bool statsWriteCursorValid{false};

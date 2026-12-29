@@ -45,6 +45,8 @@ def _disk_error_str(pkt) -> str:
     hint = ""
     if err == dp.DISK_ERR_GEOMETRY_REQUIRED:
         hint = "; pass --type and --sector-size for this medium"
+    elif err == dp.DISK_ERR_IN_USE:
+        hint = "; the image is mounted, unmount it first"
     return f" disk_error={err} ({dp.disk_error_name(err)}){hint}"
 
 
